@@ -129,6 +129,11 @@ Account setup guides:
 - [Google / Gmail Setup](docs/GOOGLE-SETUP.md)
 - [iCloud CalDAV / CardDAV Setup](docs/ICLOUD-DAV-SETUP.md)
 - [IMAP/SMTP Setup](docs/IMAP-SETUP.md)
+
+The server connects only to public addresses. A server on your own network (Nextcloud, a home
+mail server, on-premises Exchange) needs an entry in `Adjutant:Network:AllowedPrivateHosts`. See
+[Private Network Hosts](docs/configuration.md#private-network-hosts).
+
 ### Connect Your AI Assistant
 
 **Claude Desktop** — add to your config (`%APPDATA%\Claude\claude_desktop_config.json` on Windows):

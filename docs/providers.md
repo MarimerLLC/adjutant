@@ -245,6 +245,8 @@ IMAP messages are identified by `(folder, UIDVALIDITY, UID)`. The provider encod
 
 CalDAV + CardDAV integration for standards-based calendar and contact servers (iCloud, Nextcloud, Fastmail, Baikal, etc.). **No email** — pair with IMAP for mail. Uses a thin HttpClient DAV stack with RFC 6764 discovery and existing `Ical.Net` for VEVENT payloads.
 
+A self-hosted server on your own network (Nextcloud, Baikal) must be in `Adjutant:Network:AllowedPrivateHosts`. See [Private Network Hosts](configuration.md#private-network-hosts).
+
 ### SDK & Dependencies
 - `System.Net.Http` + custom DAV XML helpers
 - **Ical.Net** — VEVENT parse/serialize (shared with ICS provider)

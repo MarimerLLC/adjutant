@@ -25,6 +25,10 @@ You need three values: the EWS URL, a username and a password.
 
 Both store the password encrypted with ASP.NET DataProtection (`ENC:…`).
 
+If the EWS host resolves to a private address, add it to `Adjutant:Network:AllowedPrivateHosts`.
+The server connects only to public addresses by default. See
+[Private Network Hosts](configuration.md#private-network-hosts).
+
 ### Configuring by hand
 
 You can also add the account to `appsettings.json` yourself. The server reads it from its data

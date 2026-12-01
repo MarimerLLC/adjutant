@@ -1,8 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Adjutant.Core.Security;
 using OpenIddict.Abstractions;
 
 namespace Adjutant.HttpServer.Identity;
@@ -190,67 +190,17 @@ internal sealed partial class ClientMetadataDocuments(
 
     /// <summary>
     /// The HTTP handler for fetching metadata documents: no redirects, short timeouts, and
-    /// connections only to public addresses, so a client_id can't make the server probe its own
-    /// network (SSRF). The address check runs on the resolved IP at connect time, which also defeats
-    /// DNS rebinding.
+    /// connections only to public addresses (<see cref="NetworkGuard"/>), so a client_id can't make
+    /// the server probe its own network (SSRF).
     /// </summary>
-    public static SocketsHttpHandler CreateHandler() => new()
+    public static SocketsHttpHandler CreateHandler()
     {
-        AllowAutoRedirect = false,
-        ConnectTimeout = TimeSpan.FromSeconds(5),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        ConnectCallback = async (context, cancellationToken) =>
-        {
-            var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellationToken);
-            var allowed = addresses.Where(IsPublicAddress).ToArray();
-            if (allowed.Length == 0)
-                throw new HttpRequestException($"{context.DnsEndPoint.Host} doesn't resolve to a public address.");
-
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
-            {
-                await socket.ConnectAsync(allowed, context.DnsEndPoint.Port, cancellationToken);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch
-            {
-                socket.Dispose();
-                throw;
-            }
-        },
-    };
-
-    /// <summary>False for loopback, private, link-local, carrier-grade NAT (Tailscale), multicast and reserved ranges.</summary>
-    internal static bool IsPublicAddress(IPAddress address)
-    {
-        if (address.IsIPv4MappedToIPv6)
-            address = address.MapToIPv4();
-
-        if (address.AddressFamily == AddressFamily.InterNetwork)
-        {
-            var b = address.GetAddressBytes();
-            return !(b[0] is 0 or 10 or 127 or >= 224
-                || (b[0] == 100 && b[1] is >= 64 and <= 127)
-                || (b[0] == 169 && b[1] == 254)
-                || (b[0] == 172 && b[1] is >= 16 and <= 31)
-                || (b[0] == 192 && b[1] == 0 && b[2] is 0 or 2)
-                || (b[0] == 192 && b[1] == 168)
-                || (b[0] == 198 && b[1] is 18 or 19)
-                || (b[0] == 198 && b[1] == 51 && b[2] == 100)
-                || (b[0] == 203 && b[1] == 0 && b[2] == 113));
-        }
-
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.IPv6None)
-                || address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast)
-                return false;
-            var b = address.GetAddressBytes();
-            // fc00::/7 unique local; 2001:db8::/32 documentation.
-            return (b[0] & 0xFE) != 0xFC && !(b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8);
-        }
-
-        return false;
+        // No allowlist: a client_id URL is attacker-chosen, so private hosts stay blocked.
+        var handler = NetworkGuard.CreateHandler(() => null);
+        handler.AllowAutoRedirect = false;
+        handler.ConnectTimeout = TimeSpan.FromSeconds(5);
+        handler.PooledConnectionLifetime = TimeSpan.FromMinutes(5);
+        return handler;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client metadata document {ClientId} accepted as '{ClientName}'")]

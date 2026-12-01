@@ -107,7 +107,7 @@ public class DavAccountFormTests
         while (handler is DelegatingHandler delegating)
             handler = delegating.InnerHandler;
 
-        var primary = handler as HttpClientHandler;
+        var primary = handler as SocketsHttpHandler;
         Assert.IsNotNull(primary);
         Assert.IsFalse(primary.UseCookies);
         Assert.IsFalse(primary.AllowAutoRedirect);

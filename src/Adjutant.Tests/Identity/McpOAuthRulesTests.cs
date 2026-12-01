@@ -1,8 +1,8 @@
-using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using Adjutant.Core.Configuration;
 using Adjutant.Core.Security;
+using Adjutant.Core.Services;
 using Adjutant.HttpServer.BlazorAdmin;
 using Adjutant.HttpServer.Identity;
 using Adjutant.HttpServer.Security;
@@ -136,12 +136,17 @@ public class McpOAuthRulesTests
     }
 
     [TestMethod]
-    public void Metadata_documents_are_only_fetched_from_public_addresses()
+    public async Task Metadata_documents_are_only_fetched_from_public_addresses()
     {
-        Assert.IsTrue(ClientMetadataDocuments.IsPublicAddress(IPAddress.Parse("160.79.104.10")));
-        Assert.IsTrue(ClientMetadataDocuments.IsPublicAddress(IPAddress.Parse("2606:4700::1")));
-        foreach (var address in new[] { "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.100.1.1", "::1", "fd00::1", "fe80::1" })
-            Assert.IsFalse(ClientMetadataDocuments.IsPublicAddress(IPAddress.Parse(address)), address);
+        using var handler = ClientMetadataDocuments.CreateHandler();
+        Assert.IsFalse(handler.AllowAutoRedirect);
+        Assert.IsFalse(handler.UseProxy);
+
+        // No allowlist applies here: the refusal doesn't offer a setting to change.
+        using var http = new HttpClient(handler);
+        var ex = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => http.GetAsync("http://127.0.0.1:1/client.json"));
+        Assert.IsInstanceOfType<ProviderOperationException>(ex.InnerException);
+        Assert.IsFalse(ex.InnerException!.Message.Contains("AllowedPrivateHosts"), ex.InnerException.Message);
     }
 
     // --- When OAuth is offered ---

@@ -1,3 +1,4 @@
+using Adjutant.Core.Configuration;
 using Adjutant.Core.Models;
 using Adjutant.Core.Security;
 using Adjutant.Core.Services;
@@ -8,6 +9,7 @@ using MailKit.Net.Smtp;
 using MailKit.Search;
 using MailKit.Security;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using MimeKit;
 using MimeKit.Text;
 using System.Collections.Concurrent;
@@ -44,6 +46,7 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
 
     private readonly IAccountRegistry _accountRegistry;
     private readonly PasswordProtector _passwordProtector;
+    private readonly IOptionsMonitor<AdjutantConfiguration> _configuration;
     private readonly ILogger<ImapProviderService> _logger;
 
     // Gmail (and most IMAP hosts) cap the number of simultaneous connections per
@@ -60,10 +63,12 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
     public ImapProviderService(
         IAccountRegistry accountRegistry,
         PasswordProtector passwordProtector,
+        IOptionsMonitor<AdjutantConfiguration> configuration,
         ILogger<ImapProviderService> logger)
     {
         _accountRegistry = accountRegistry;
         _passwordProtector = passwordProtector;
+        _configuration = configuration;
         _logger = logger;
         OpenImap = OpenImapAsync;
         accountRegistry.OnAccountChanged(Invalidate);
@@ -191,7 +196,7 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         var client = new ImapClient();
         try
         {
-            await client.ConnectAsync(cfg.ImapHost, cfg.ImapPort, SecureSocketOptions.Auto, ct);
+            await ConnectGuardedAsync(client, cfg.ImapHost, cfg.ImapPort, ct);
             await client.AuthenticateAsync(cfg.Username, cfg.Password, ct);
             return client;
         }
@@ -207,13 +212,31 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         var client = new SmtpClient();
         try
         {
-            await client.ConnectAsync(cfg.SmtpHost, cfg.SmtpPort, SecureSocketOptions.Auto, ct);
+            await ConnectGuardedAsync(client, cfg.SmtpHost, cfg.SmtpPort, ct);
             await client.AuthenticateAsync(cfg.Username, cfg.Password, ct);
             return client;
         }
         catch
         {
             client.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Connects through the SSRF guard (<see cref="NetworkGuard"/>). MailKit gets the host name
+    /// too, so TLS still validates the certificate against it.
+    /// </summary>
+    private async Task ConnectGuardedAsync(MailService client, string host, int port, CancellationToken ct)
+    {
+        var socket = await NetworkGuard.ConnectAsync(host, port, _configuration.CurrentValue.Network.AllowedPrivateHosts, ct);
+        try
+        {
+            await client.ConnectAsync(socket, host, port, SecureSocketOptions.Auto, ct);
+        }
+        catch
+        {
+            socket.Dispose();
             throw;
         }
     }

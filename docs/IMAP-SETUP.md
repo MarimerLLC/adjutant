@@ -42,6 +42,8 @@ Any host that speaks standard IMAP and SMTP works. Common values:
 
 Most providers also require an app-specific password rather than your main account password. Check the provider's docs.
 
+A self-hosted server on your own network must be in `Adjutant:Network:AllowedPrivateHosts`. Without it, the connection fails with a message that names the host to add. See [Private Network Hosts](configuration.md#private-network-hosts).
+
 ## Configuration via the admin UI
 
 1. Open the admin UI (e.g. `https://<your-host>/admin/ui/accounts/add`).

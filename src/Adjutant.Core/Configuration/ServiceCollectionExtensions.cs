@@ -7,6 +7,7 @@ using Adjutant.Core.Tools;
 using Adjutant.Core.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Adjutant.Core.Configuration;
 
@@ -40,31 +41,40 @@ public static class ServiceCollectionExtensions
         // DataProtection + PasswordProtector for at-rest encryption of provider passwords
         services.AddAdjutantDataProtection();
 
-        // Register HttpClient for ICS provider
-        services.AddHttpClient("IcsProvider");
+        // Every client that connects to a configured host goes through the SSRF guard. The guarded
+        // handlers set UseProxy = false, so the guard checks the target and not a proxy.
+        services.AddHttpClient("IcsProvider")
+            .ConfigurePrimaryHttpMessageHandler(sp => GuardedHandler(sp));
 
         // EWS uses the platform TLS stack (Schannel on Windows), which supports the
         // cipher suites required by some on-premises Exchange/IIS installations. The handler is
         // pooled across accounts, so cookies are off: a session cookie from one mailbox must not
         // ride along with another account's Basic credentials to the same server.
         services.AddHttpClient(ExchangeEwsProviderService.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false });
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+            {
+                var handler = GuardedHandler(sp);
+                handler.UseCookies = false;
+                return handler;
+            });
 
         // DAV client follows redirects manually inside DavHttpClient. The handler is pooled
         // across accounts, so cookies are off: a session cookie set for one account must not
         // ride along with another account's Basic credentials.
         services.AddHttpClient(DavHttpClient.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            .ConfigurePrimaryHttpMessageHandler(sp =>
             {
-                AllowAutoRedirect = false,
-                UseCookies = false
+                var handler = GuardedHandler(sp);
+                handler.AllowAutoRedirect = false;
+                handler.UseCookies = false;
+                return handler;
             });
 
         // Register HttpClient for unsubscribe requests
         services.AddHttpClient("Unsubscribe", client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
-        });
+        }).ConfigurePrimaryHttpMessageHandler(sp => GuardedHandler(sp, suggestAllowing: false)); // the sender picks this URL
 
         // Register unsubscribe executor
         services.AddSingleton<UnsubscribeExecutor>();
@@ -117,5 +127,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ContactPrompts>();
 
         return services;
+    }
+
+    private static SocketsHttpHandler GuardedHandler(IServiceProvider services, bool suggestAllowing = true)
+    {
+        var configuration = services.GetRequiredService<IOptionsMonitor<AdjutantConfiguration>>();
+        return NetworkGuard.CreateHandler(() => configuration.CurrentValue.Network.AllowedPrivateHosts, suggestAllowing);
     }
 }

@@ -37,6 +37,26 @@ public class AdjutantConfiguration
     /// Settings for the MCP protocol endpoint itself (as opposed to the accounts it serves).
     /// </summary>
     public McpEndpointConfiguration Mcp { get; set; } = new();
+
+    /// <summary>
+    /// Settings for the outbound connections to account servers.
+    /// </summary>
+    public NetworkConfiguration Network { get; set; } = new();
+}
+
+/// <summary>
+/// Settings for the outbound connections to account servers.
+/// </summary>
+public class NetworkConfiguration
+{
+    /// <summary>
+    /// Hosts that may resolve to a private or reserved address. By default the server connects
+    /// only to public addresses, so a configured URL can't reach its own network (SSRF).
+    /// Each entry is a host name (case-insensitive), an IP address or a CIDR network such as
+    /// 192.168.1.0/24. An allowed host name may connect to any address it resolves to. The
+    /// environment-variable form is ADJUTANT_Adjutant__Network__AllowedPrivateHosts__0.
+    /// </summary>
+    public List<string> AllowedPrivateHosts { get; set; } = [];
 }
 
 /// <summary>

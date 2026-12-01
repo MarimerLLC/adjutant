@@ -1,3 +1,4 @@
+using Adjutant.Core.Configuration;
 using Adjutant.Core.Models;
 using Adjutant.Core.Providers;
 using Adjutant.Core.Security;
@@ -29,7 +30,8 @@ public class ImapConnectionReuseTests
     {
         var registry = new SwitchableRegistry(Account());
         var provider = new ImapProviderService(registry,
-            new PasswordProtector(new EphemeralDataProtectionProvider()), NullLogger<ImapProviderService>.Instance);
+            new PasswordProtector(new EphemeralDataProtectionProvider()),
+            new TestOptionsMonitor<AdjutantConfiguration>(new AdjutantConfiguration()), NullLogger<ImapProviderService>.Instance);
         var opened = new List<FakeImapClient>();
         provider.OpenImap = (_, _) =>
         {

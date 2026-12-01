@@ -533,9 +533,10 @@ public class ExchangeEwsProviderServiceTests
         while (handler is DelegatingHandler delegating)
             handler = delegating.InnerHandler;
 
-        var primary = handler as HttpClientHandler;
+        var primary = handler as SocketsHttpHandler;
         Assert.IsNotNull(primary);
         Assert.IsFalse(primary.UseCookies);
+        Assert.IsTrue(primary.AllowAutoRedirect);
     }
 
     /// <summary>Passes requests to the fake EWS endpoint and keeps them for header checks.</summary>

@@ -125,6 +125,10 @@ internal static partial class ProviderErrorFormatter
                 return new("The message was not found. It may have been moved or deleted; re-list " +
                            "the folder to get current IDs.", false);
 
+            // The HTTP handler wraps the network guard's refusal; keep its message, which names the setting to change.
+            case HttpRequestException { InnerException: ProviderOperationException blocked }:
+                return new(Sanitize(blocked.Message), false);
+
             case HttpRequestException { StatusCode: { } httpStatus }:
                 return new($"The provider returned HTTP {(int)httpStatus}.", IsRetryableStatus((int)httpStatus));
 

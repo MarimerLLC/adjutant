@@ -981,6 +981,46 @@ Sign-in is limited to 10 requests per minute per client address and the MCP endp
 minute per key. Neither is configurable today. See
 [Security](security.md#rate-limiting).
 
+### Private Network Hosts
+
+Adjutant connects only to public addresses by default. This applies to the CalDAV/CardDAV, ICS,
+Exchange (EWS), IMAP and SMTP servers of your accounts, and to one-click unsubscribe links. If a
+host resolves to a loopback, private, link-local, carrier-grade NAT (Tailscale) or other reserved
+address, the connection fails with a message like this:
+
+```text
+Connection to 'nextcloud.lan' was blocked because it resolves to a private or reserved address (192.168.1.5). To allow it, add "nextcloud.lan" to Adjutant:Network:AllowedPrivateHosts.
+```
+
+To use a server on your own network, add it to `Adjutant:Network:AllowedPrivateHosts`:
+
+```json
+{
+  "Adjutant": {
+    "Network": {
+      "AllowedPrivateHosts": ["nextcloud.lan", "192.168.1.0/24", "10.0.0.5", "fd00::/8"]
+    }
+  }
+}
+```
+
+```bash
+export ADJUTANT_Adjutant__Network__AllowedPrivateHosts__0="nextcloud.lan"
+```
+
+- A **host name** entry matches the host in the account settings (not case-sensitive). That host
+  may then connect to any address it resolves to.
+- An **IP address** or **CIDR network** entry (IPv4 or IPv6) allows that address or range. Write
+  the network address of a CIDR range, for example `192.168.1.0/24`, not `192.168.1.5/24`.
+
+The server reads the list on each new connection, so a change applies to new connections without a
+restart. Removing an entry does not close open connections. An open IMAP or SMTP connection stays
+until the account changes or the server restarts. The
+guarded connections do not use an HTTP proxy, because the guard must check the real target. The
+OAuth client metadata fetch always stays public-only. The CLI probe commands
+(`add-*-account`, `test-account`) do not use the guard. See
+[Security](security.md#outbound-connections-ssrf).
+
 ### Sensitive Data Protection
 
 **DO NOT store in appsettings.json**:
