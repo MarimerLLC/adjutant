@@ -11,6 +11,7 @@ The HTTP server exposes three surfaces with independent protection:
 | Surface | Protection |
 |---|---|
 | `/` (MCP protocol), `/attachments/*` | MCP API key — `Authorization: Bearer <key>` or `X-Api-Key: <key>` — or an MCP OAuth access token issued by this server |
+| `/attachments/links/{token}` | None beyond the token: a single-use, 5-minute link made by an authenticated call to `create_attachment_upload_link` or `create_attachment_download_link`, acting as that caller |
 | `/connect/*`, `/.well-known/oauth-*` | MCP OAuth authorization server; only offered while an admin sign-in provider is configured |
 | `/admin/*` (REST API) | Admin token — `ADJUTANT_ADMIN_TOKEN`, or the one generated at first start; tailnet only (see below) |
 | `/admin/ui/*` (Blazor console) | Session cookie, issued after OIDC sign-in or admin-token login (admin-token login from the tailnet only) |

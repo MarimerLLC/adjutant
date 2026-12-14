@@ -47,6 +47,25 @@ internal sealed class HttpMcpCallerContextAccessor(
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="action"/> as <paramref name="caller"/>, for a request that carries no
+    /// credential but acts on behalf of an earlier authenticated one (an attachment link).
+    /// </summary>
+    public async Task<T> RunAsAsync<T>(McpCallerContext caller, Func<Task<T>> action)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var previous = _activeCaller.Value;
+        _activeCaller.Value = caller;
+        try
+        {
+            return await action();
+        }
+        finally
+        {
+            _activeCaller.Value = previous;
+        }
+    }
+
     private static McpCallerContext? GetCaller(ClaimsPrincipal? principal)
     {
         if (principal?.Identity is not ClaimsIdentity { IsAuthenticated: true } identity)

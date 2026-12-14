@@ -28,6 +28,22 @@ POST /attachments              ← multipart/form-data with the file
     "size": 123456, "expiresAt": "..." }
 ```
 
+An agent that holds no MCP credential itself (it lives in the MCP
+client) asks for a single-use upload link instead, and runs curl:
+
+```
+create_attachment_upload_link()
+→ { "url": "https://host/attachments/links/<token>", "method": "POST",
+    "formField": "file", "expiresAt": "...",
+    "example": "curl -sS -F \"file=@/path/to/file.pdf\" '<url>'" }
+
+curl -sS -F "file=@/path/to/report.pdf" '<url>'
+→ { "attachmentId": "abc...", ... }   ← same as POST /attachments
+```
+
+The link works once, for 5 minutes, and stores the file as the caller
+that asked for it. Ask for one link per file.
+
 Then in the tool call:
 
 ```json
@@ -69,16 +85,20 @@ Downloads the file into the server's attachment store and returns:
 ```
 
 The bytes never round-trip through the agent. Hand the returned
-`attachmentId` directly to `send_email` to forward, or (HTTP server
-only) fetch the raw bytes via `GET /attachments/{id}` for non-MCP
-consumers.
+`attachmentId` directly to `send_email` to forward. To read the file
+on the agent's disk (HTTP server only, no 1 MB cap), call
+`create_attachment_download_link(attachmentId)` and run the returned
+curl command; the link works once, for 5 minutes, and does not consume
+the attachment. Clients that hold the credential can also use
+`GET /attachments/{id}`.
 
 ### `mode="inline"`
 
 Returns the bytes as `base64Content` in the response, capped at
 **1 MB**. Use only when the agent itself needs to read the file
 content (e.g., to OCR an image, parse a small PDF). Files larger than
-1 MB are refused with an error directing you to `stash` mode.
+1 MB are refused with an error directing you to `stash` mode; stash
+them and use `create_attachment_download_link`.
 
 ## Forwarding flow (the most common pattern)
 

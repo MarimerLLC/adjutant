@@ -1,4 +1,5 @@
 using Adjutant.Core.Services;
+using Adjutant.HttpServer.Security;
 
 namespace Adjutant.HttpServer.Endpoints;
 
@@ -35,6 +36,81 @@ public static class AttachmentEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return group;
+    }
+
+    /// <summary>The path of the attachment link endpoints; a link is this path plus its token.</summary>
+    public const string LinkPath = "/attachments/links";
+
+    /// <summary>
+    /// Maps the attachment link endpoints. They take no credential: the single-use token in the
+    /// path stands for the caller that created it with an MCP tool (<see cref="AttachmentLinkStore"/>).
+    /// </summary>
+    public static RouteGroupBuilder MapAttachmentLinkEndpoints(this IEndpointRouteBuilder routes)
+    {
+        var group = routes.MapGroup(LinkPath)
+            .WithTags("Attachments")
+            .DisableAntiforgery()
+            .AllowAnonymous();
+
+        group.MapPost("/{token}", UploadByLinkAsync)
+            .WithName("UploadAttachmentByLink")
+            .WithSummary("Upload one file with a single-use link from create_attachment_upload_link.")
+            .Produces<UploadResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapGet("/{token}", DownloadByLinkAsync)
+            .WithName("DownloadAttachmentByLink")
+            .WithSummary("Download one attachment with a single-use link from create_attachment_download_link.")
+            .Produces(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        return group;
+    }
+
+    private static Task<IResult> UploadByLinkAsync(
+        string token,
+        HttpRequest request,
+        AttachmentLinkStore links,
+        HttpMcpCallerContextAccessor callers,
+        IAttachmentStore store,
+        ILogger<InMemoryAttachmentStore> logger,
+        CancellationToken cancellationToken)
+    {
+        NoStore(request.HttpContext.Response);
+        if (links.Redeem(token, AttachmentLinkKind.Upload) is not { } link)
+            return Task.FromResult(LinkNotFound());
+
+        return callers.RunAsAsync(link.Caller, () => UploadAsync(request, store, logger, cancellationToken));
+    }
+
+    private static Task<IResult> DownloadByLinkAsync(
+        string token,
+        HttpResponse response,
+        AttachmentLinkStore links,
+        HttpMcpCallerContextAccessor callers,
+        IAttachmentStore store)
+    {
+        NoStore(response);
+        if (links.Redeem(token, AttachmentLinkKind.Download) is not { } link)
+            return Task.FromResult(LinkNotFound());
+
+        // The store checks access again as the link's caller: the attachment may have been sent or
+        // deleted, or its account taken out of the caller's scope, since the link was made.
+        return callers.RunAsAsync(link.Caller, () => Task.FromResult(DownloadAsync(link.AttachmentId!, store)));
+    }
+
+    private static IResult LinkNotFound() =>
+        Results.Problem(
+            title: "Link not found",
+            detail: "The link is unknown, expired, or already used. Ask for a new link.",
+            statusCode: StatusCodes.Status404NotFound);
+
+    // The URL is the credential, so keep the response out of caches and the link out of referrers.
+    private static void NoStore(HttpResponse response)
+    {
+        response.Headers.CacheControl = "no-store";
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        response.Headers.XContentTypeOptions = "nosniff";
     }
 
     private static IResult DownloadAsync(

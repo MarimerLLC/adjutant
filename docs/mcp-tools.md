@@ -395,6 +395,29 @@ curl example:
 curl -F file=@report.pdf https://adjutant.tail920062.ts.net/attachments
 ```
 
+#### Attachment links (no credential in the HTTP client)
+
+An agent usually holds no MCP credential itself: the key or OAuth token lives
+in its MCP client, so its own `curl` cannot call `/attachments`. Two tools
+hand out a **single-use link** instead:
+
+| Tool | Returns | Then |
+|---|---|---|
+| `create_attachment_upload_link()` | `url`, `method: POST`, `formField: file`, `maxBytes`, `expiresAt`, `example` | `curl -sS -F "file=@report.pdf" '<url>'` returns the same JSON as `POST /attachments` |
+| `create_attachment_download_link(attachmentId)` | `url`, `method: GET`, `name`, `contentType`, `size`, `expiresAt`, `example` | `curl -sS -f -o report.pdf '<url>'` saves the bytes; the attachment stays in the store |
+
+Rules:
+
+- A link works **once** and expires **5 minutes** after it is made. A request
+  with the wrong method (GET on an upload link) is refused and does not use it up.
+- The link acts as the credential that made it: uploads belong to that caller,
+  and a download is checked again against that caller's access when it is used.
+  A download link is only made for an attachment the caller can read now.
+- The token is 32 random bytes, kept in memory only, never logged. Responses
+  carry `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+- An unknown, used, or expired link returns `404`. At most 1000 links are open
+  at once, server-wide.
+
 #### `GET /attachments/{attachmentId}`
 
 Reads the bytes of a stored attachment **without consuming it**. Returns

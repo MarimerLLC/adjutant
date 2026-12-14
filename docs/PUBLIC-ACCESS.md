@@ -10,6 +10,7 @@ internet-reachable at once:
 | Path | Protection over Funnel |
 |---|---|
 | `/` (MCP), `/attachments/*` | MCP API key or MCP OAuth token |
+| `/attachments/links/{token}` | Single-use, 5-minute token minted by an authenticated MCP tool call |
 | `/connect/*`, `/.well-known/oauth-*` | MCP OAuth; offered only while an admin sign-in provider is configured |
 | `/admin/ui/*` (console) | Provider sign-in (Google or Microsoft) on the allow-list. **Admin-token login is refused.** |
 | `/admin/*` (REST API) | **Refused** (`401`), with or without the admin token |

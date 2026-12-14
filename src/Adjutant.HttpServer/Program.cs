@@ -167,6 +167,8 @@ public class Program
         // Background sweeper for the attachment store (uploads land here only
         // in HTTP mode, so eviction is HTTP-side too).
         builder.Services.AddHostedService<AttachmentEvictionService>();
+        // Single-use attachment links (create_attachment_upload_link / create_attachment_download_link).
+        builder.Services.AddSingleton<AttachmentLinkStore>();
 
         // OpenAPI
         builder.Services.AddOpenApi();
@@ -218,6 +220,7 @@ public class Program
             .WithTools<Adjutant.Core.Tools.GetEmailsTool>()
             .WithTools<Adjutant.Core.Tools.GetEmailDetailsTool>()
             .WithTools<Adjutant.Core.Tools.GetEmailAttachmentTool>()
+            .WithTools<AttachmentLinkTool>()
             .WithTools<Adjutant.Core.Tools.SearchEmailsTool>()
             .WithTools<Adjutant.Core.Tools.SendEmailTool>()
             .WithTools<Adjutant.Core.Tools.DeleteEmailTool>()
@@ -315,6 +318,8 @@ public class Program
         // the attachments those tools send.
         var mcpEndpoints = app.MapMcp();
         var attachmentEndpoints = app.MapAttachmentEndpoints();
+        // No credential: each link is a single-use token minted by an authenticated tool call.
+        app.MapAttachmentLinkEndpoints();
 
         // MCP OAuth: authorization (consent), client registration, protected resource metadata.
         // OpenIddict serves token, revocation and discovery itself.
