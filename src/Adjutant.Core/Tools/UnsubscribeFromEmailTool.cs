@@ -166,7 +166,7 @@ public sealed class UnsubscribeFromEmailTool(
         try
         {
             var (to, subject, body) = parsed.Value;
-            await provider.SendEmailAsync(account.Id, to, subject, body, "text", null, null, null, null, CancellationToken.None);
+            await provider.SendEmailAsync(account.Id, to, subject, body, "text", null, null, null, null, null, CancellationToken.None);
 
             return new Models.UnsubscribeResult
             {
@@ -177,7 +177,7 @@ public sealed class UnsubscribeFromEmailTool(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Error sending mailto unsubscribe for {MailtoUrl}", info.MailtoUrl);
+            logger.LogError(ex, "Error sending mailto unsubscribe for account {AccountId}", account.Id);
             return new Models.UnsubscribeResult
             {
                 Success = false,

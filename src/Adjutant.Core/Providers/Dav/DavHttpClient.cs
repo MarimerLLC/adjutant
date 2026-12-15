@@ -145,7 +145,7 @@ public sealed class DavHttpClient
                 var location = response.Headers.Location
                     ?? throw new InvalidOperationException($"DAV redirect from '{current}' missing Location.");
                 var next = location.IsAbsoluteUri ? location : new Uri(current, location);
-                _logger.LogDebug("DAV redirect {Status} {From} -> {To}", (int)response.StatusCode, current, next);
+                _logger.LogDebug("DAV redirect {Status} {FromHost} -> {ToHost}", (int)response.StatusCode, current.Host, next.Host);
                 current = next;
                 continue;
             }

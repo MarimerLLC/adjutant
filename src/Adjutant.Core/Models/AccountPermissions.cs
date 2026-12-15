@@ -9,6 +9,12 @@ public enum AccountPermission
     /// <summary>Reading and managing mail: get/search/details/attachments, delete, move, mark read.</summary>
     EmailRead,
 
+    /// <summary>
+    /// Creating, updating, and deleting drafts in the mailbox. A draft reaches no one until a
+    /// person (or <c>send_draft</c>, which needs <see cref="EmailSend"/>) sends it.
+    /// </summary>
+    EmailDraft,
+
     /// <summary>Sending mail on the account's behalf, including mailto unsubscribes.</summary>
     EmailSend,
 
@@ -40,6 +46,9 @@ public class AccountPermissions
     /// <summary>Read and manage mail: get, search, details, attachments, delete, move, mark read.</summary>
     public bool EmailRead { get; init; } = true;
 
+    /// <summary>Create, update, and delete drafts. Sending a draft needs <see cref="EmailSend"/>.</summary>
+    public bool EmailDraft { get; init; } = true;
+
     /// <summary>Send mail, including mailto-based unsubscribes.</summary>
     public bool EmailSend { get; init; } = true;
 
@@ -62,6 +71,7 @@ public class AccountPermissions
     public static AccountPermissions None => new()
     {
         EmailRead = false,
+        EmailDraft = false,
         EmailSend = false,
         CalendarRead = false,
         CalendarWrite = false,
@@ -72,6 +82,7 @@ public class AccountPermissions
     public bool IsGranted(AccountPermission permission) => permission switch
     {
         AccountPermission.EmailRead => EmailRead,
+        AccountPermission.EmailDraft => EmailDraft,
         AccountPermission.EmailSend => EmailSend,
         AccountPermission.CalendarRead => CalendarRead,
         AccountPermission.CalendarWrite => CalendarWrite,
@@ -87,6 +98,7 @@ public class AccountPermissions
     public static string ToPropertyName(AccountPermission permission) => permission switch
     {
         AccountPermission.EmailRead => "emailRead",
+        AccountPermission.EmailDraft => "emailDraft",
         AccountPermission.EmailSend => "emailSend",
         AccountPermission.CalendarRead => "calendarRead",
         AccountPermission.CalendarWrite => "calendarWrite",
@@ -101,6 +113,7 @@ public class AccountPermissions
     public static string Describe(AccountPermission permission) => permission switch
     {
         AccountPermission.EmailRead => "reading email",
+        AccountPermission.EmailDraft => "drafting email",
         AccountPermission.EmailSend => "sending email",
         AccountPermission.CalendarRead => "reading calendars",
         AccountPermission.CalendarWrite => "modifying calendars",
@@ -113,6 +126,7 @@ public class AccountPermissions
     public static IReadOnlyList<AccountPermission> AllPermissions { get; } =
     [
         AccountPermission.EmailRead,
+        AccountPermission.EmailDraft,
         AccountPermission.EmailSend,
         AccountPermission.CalendarRead,
         AccountPermission.CalendarWrite,
@@ -123,6 +137,7 @@ public class AccountPermissions
     public AccountPermissions With(AccountPermission permission, bool granted) => new()
     {
         EmailRead = permission == AccountPermission.EmailRead ? granted : EmailRead,
+        EmailDraft = permission == AccountPermission.EmailDraft ? granted : EmailDraft,
         EmailSend = permission == AccountPermission.EmailSend ? granted : EmailSend,
         CalendarRead = permission == AccountPermission.CalendarRead ? granted : CalendarRead,
         CalendarWrite = permission == AccountPermission.CalendarWrite ? granted : CalendarWrite,

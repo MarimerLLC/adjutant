@@ -164,6 +164,7 @@ public class AccountCapabilitiesTests
     {
         var permissions = AccountPermissions.All
             .With(AccountPermission.EmailRead, false)
+            .With(AccountPermission.EmailDraft, false)
             .With(AccountPermission.EmailSend, false);
         var account = TestData.CreateAccount(provider: "microsoft365", permissions: permissions);
 
@@ -172,6 +173,47 @@ public class AccountCapabilitiesTests
         CollectionAssert.AreEquivalent(
             new[] { AccountCapabilities.Calendar, AccountCapabilities.Contacts },
             names);
+    }
+
+    [TestMethod]
+    public void GetCapabilities_DraftWithoutSend_EmailIsNotReadOnly()
+    {
+        var account = TestData.CreateAccount(
+            provider: "microsoft365",
+            permissions: AccountPermissions.All.With(AccountPermission.EmailSend, false));
+
+        var email = AccountCapabilities.GetCapabilities(account).Single(c => c.Name == AccountCapabilities.Email);
+
+        Assert.IsFalse(email.ReadOnly, "drafting writes to the mailbox");
+        Assert.IsTrue(AccountCapabilities.IsAllowed(account, AccountPermission.EmailDraft));
+        Assert.IsFalse(AccountCapabilities.IsAllowed(account, AccountPermission.EmailSend));
+    }
+
+    [TestMethod]
+    [DataRow("json")]
+    [DataRow("ics")]
+    [DataRow("dav")]
+    public void EmailDraft_RefusedOnProvidersThatCannotWriteMail(string provider)
+    {
+        var account = TestData.CreateAccount(provider: provider, providerConfig: new()
+        {
+            ["emailsFilePath"] = "/data/emails.json"
+        });
+
+        Assert.IsFalse(AccountCapabilities.IsAllowed(account, AccountPermission.EmailDraft));
+    }
+
+    [TestMethod]
+    public void EmailDraft_DefaultsToTrue_AndSitsBetweenReadAndSend()
+    {
+        Assert.IsTrue(new AccountPermissions().EmailDraft);
+        Assert.IsFalse(AccountPermissions.None.EmailDraft);
+        Assert.AreEqual("emailDraft", AccountPermissions.ToPropertyName(AccountPermission.EmailDraft));
+        Assert.AreEqual("drafting email", AccountPermissions.Describe(AccountPermission.EmailDraft));
+
+        var order = AccountPermissions.AllPermissions.ToList();
+        Assert.AreEqual(order.IndexOf(AccountPermission.EmailRead) + 1, order.IndexOf(AccountPermission.EmailDraft));
+        Assert.AreEqual(order.IndexOf(AccountPermission.EmailDraft) + 1, order.IndexOf(AccountPermission.EmailSend));
     }
 
     [TestMethod]

@@ -12,7 +12,7 @@ namespace Adjutant.Core.Providers;
 public class M365AuthenticationService : IM365AuthenticationService
 {
     private readonly ILogger<M365AuthenticationService> _logger;
-    private readonly ConcurrentDictionary<string, (IPublicClientApplication App, MsalCacheHelper Cache)> _apps =
+    private readonly ConcurrentDictionary<string, (IPublicClientApplication App, M365TokenCachePersistence Cache)> _apps =
         new(StringComparer.OrdinalIgnoreCase);
 
     public M365AuthenticationService(ILogger<M365AuthenticationService> logger, IAccountRegistry? accountRegistry = null)
@@ -29,9 +29,10 @@ public class M365AuthenticationService : IM365AuthenticationService
         if (!_apps.TryRemove(accountId, out var entry))
             return;
 
-        // A call that already holds this client keeps it. Unregistering its cache stops that call
-        // from writing tokens back to the store after the store is cleared.
-        entry.Cache.UnregisterCache(entry.App.UserTokenCache);
+        // A call that already holds this client keeps it. Forgetting its cache stops that call
+        // from writing tokens back to the store after the store is cleared; a write in progress
+        // finishes first.
+        entry.Cache.Forget();
     }
 
     /// <inheritdoc/>
@@ -146,7 +147,7 @@ public class M365AuthenticationService : IM365AuthenticationService
     /// <summary>
     /// Get or create an IPublicClientApplication for a specific account
     /// </summary>
-    internal async Task<IPublicClientApplication> GetOrCreateAppAsync(
+    internal Task<IPublicClientApplication> GetOrCreateAppAsync(
         string tenantId,
         string clientId,
         string accountId)
@@ -154,7 +155,7 @@ public class M365AuthenticationService : IM365AuthenticationService
         // Use account ID as cache key
         if (_apps.TryGetValue(accountId, out var existing))
         {
-            return existing.App;
+            return Task.FromResult(existing.App);
         }
 
         // Build MSAL application
@@ -169,13 +170,13 @@ public class M365AuthenticationService : IM365AuthenticationService
         // Set up token cache persistence (file, or Keychain on macOS)
         var storageProperties = M365TokenCacheStorage.CreateProperties(accountId);
 
-        var cacheHelper = await MsalCacheHelper.CreateAsync(storageProperties);
-        cacheHelper.RegisterCache(app.UserTokenCache);
+        var cache = new M365TokenCachePersistence(accountId, _logger);
+        cache.Register(app.UserTokenCache);
 
         _logger.LogDebug("Initialized MSAL app for account {AccountId} with cache file {CacheFile}",
             accountId, storageProperties.CacheFileName);
 
-        _apps[accountId] = (app, cacheHelper);
-        return app;
+        _apps[accountId] = (app, cache);
+        return Task.FromResult(app);
     }
 }

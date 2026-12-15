@@ -122,6 +122,7 @@ public class AccountConfigurationServiceTests
         var account = TestData.CreateAccount(id: accountId, owner: "owner@example.com");
         var cache = ConfigurationPaths.GetMsalCachePath(account.Id);
         var google = ConfigurationPaths.GetGoogleCredentialsDirectory(account.Id);
+        Assert.AreEqual(Path.Combine(_tempDir, "google", accountId), google, "Google credentials follow ADJUTANT_CONFIG.");
 
         await File.WriteAllTextAsync(cache, "stale");
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => service.AddAccountAsync(account));

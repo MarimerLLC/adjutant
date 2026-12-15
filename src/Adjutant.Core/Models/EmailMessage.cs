@@ -79,6 +79,18 @@ public class EmailMessage
     /// Parsed unsubscribe information from List-Unsubscribe headers (RFC 2369/8058)
     /// </summary>
     public UnsubscribeInfo? UnsubscribeInfo { get; init; }
+
+    /// <summary>
+    /// Whether the message is an unsent draft, where the provider can tell.
+    /// </summary>
+    public bool IsDraft { get; init; }
+
+    /// <summary>
+    /// The id that <c>update_draft</c>, <c>delete_draft</c> and <c>send_draft</c> take, when
+    /// <see cref="IsDraft"/> is true and the provider knows it; null otherwise. Equal to
+    /// <see cref="Id"/> on every provider but Gmail.
+    /// </summary>
+    public string? DraftId { get; init; }
 }
 
 /// <summary>

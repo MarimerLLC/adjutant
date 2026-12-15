@@ -42,7 +42,22 @@ internal static class M365TokenCacheStorage
     public static bool HasData(string accountId) =>
         Storage.Create(CreateProperties(accountId)).ReadData().Length > 0;
 
-    /// <summary>Removes the account's token data from the platform store (file or Keychain item).</summary>
-    public static void Clear(string accountId) =>
+    /// <summary>
+    /// Removes the account's token data from the platform store (file or Keychain item). It takes
+    /// the cross-process lock that MSAL holds while it writes the cache, so a write that is in
+    /// progress finishes first and cannot put the tokens back after the delete.
+    /// </summary>
+    public static void Clear(string accountId)
+    {
+        using var _ = Lock(accountId);
         Storage.Create(CreateProperties(accountId)).Clear(ignoreExceptions: false);
+    }
+
+    /// <summary>Takes the cross-process lock that MSAL holds while it reads and writes the cache.</summary>
+    internal static CrossPlatLock Lock(string accountId)
+    {
+        var props = CreateProperties(accountId);
+        // The same lock file as MsalCacheHelper uses (its lock factory is private in 4.66.2), so the CLI and any other process that uses the helper share it.
+        return new CrossPlatLock(props.CacheFilePath + ".lockfile", props.LockRetryDelay, props.LockRetryCount);
+    }
 }

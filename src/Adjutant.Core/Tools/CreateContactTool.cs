@@ -36,8 +36,8 @@ public sealed class CreateContactTool(
         if (targetBook is not null && string.IsNullOrEmpty(accountId))
             throw new McpException("Selecting an address book requires an explicit accountId.");
 
-        logger.LogInformation("Creating contact: displayName={DisplayName}, accountId={AccountId}, addressBook={AddressBook}",
-            displayName, accountId, targetBook);
+        logger.LogInformation("Creating contact: accountId={AccountId}, addressBook={AddressBook}",
+            accountId, targetBook);
 
         // Determine which account to use
         Models.AccountInfo account;

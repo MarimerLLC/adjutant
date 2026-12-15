@@ -149,7 +149,7 @@ public class PermissionEnforcementTests
         var provExp = new IProviderServiceCreateExpectations();
         provExp.Setups.SendEmailAsync("acc-sender", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
                 Arg.Any<string>(), Arg.Any<List<string>?>(), Arg.Any<IReadOnlyList<OutboundEmailAttachment>?>(),
-                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<List<string>?>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult("msg-1"));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();

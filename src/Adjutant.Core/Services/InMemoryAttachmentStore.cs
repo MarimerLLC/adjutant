@@ -89,8 +89,8 @@ public sealed class InMemoryAttachmentStore : IAttachmentStore
             _totalBytes += bytes.Length;
         }
 
-        _logger.LogDebug("Stored attachment {Id} ({Name}, {Size} bytes), expires {ExpiresAt:O}",
-            id, entry.Name, bytes.Length, entry.ExpiresAt);
+        _logger.LogDebug("Stored attachment {Id} ({Size} bytes), expires {ExpiresAt:O}",
+            id, bytes.Length, entry.ExpiresAt);
         stored = entry;
         return AttachmentPutResult.Stored;
     }

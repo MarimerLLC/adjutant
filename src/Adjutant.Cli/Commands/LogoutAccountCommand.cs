@@ -180,12 +180,7 @@ public class LogoutAccountCommand : AsyncCommand<LogoutAccountCommand.Settings>
     /// </summary>
     private bool ClearGoogleCredentials(string accountId)
     {
-        var credPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Adjutant",
-            "google",
-            accountId
-        );
+        var credPath = ConfigurationPaths.GetGoogleCredentialsDirectory(accountId);
 
         if (Directory.Exists(credPath))
         {

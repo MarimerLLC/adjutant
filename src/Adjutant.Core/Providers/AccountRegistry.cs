@@ -81,9 +81,8 @@ public class AccountRegistry : IAccountRegistry, IAccountChangeNotifier, IDispos
                 var status = account.Enabled ? "enabled" : "disabled";
 
                 _logger.LogInformation(
-                    "  Account: {AccountId} | {DisplayName} | Provider: {Provider} | Domains: {Domains} | Status: {Status} | Priority: {Priority}",
+                    "  Account: {AccountId} | Provider: {Provider} | Domains: {Domains} | Status: {Status} | Priority: {Priority}",
                     account.Id,
-                    account.DisplayName,
                     account.Provider,
                     domains,
                     status,

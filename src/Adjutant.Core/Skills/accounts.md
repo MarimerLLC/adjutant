@@ -45,6 +45,12 @@ Use these fields to decide what's possible before calling other tools:
   smart-routing in `send_email`.
 - **`capabilities`** — which categories the account supports and whether
   they are read-only. Always check this before calling a write tool.
+- **`permissions`** — what the operator allows on the account:
+  `emailRead`, `emailDraft`, `emailSend`, `calendarRead`, `calendarWrite`,
+  `contactsRead`, `contactsWrite`. A false value means every tool needing it
+  is refused. `emailDraft: true` with `emailSend: false` means "draft for
+  the user to review, never send": use `create_draft` /
+  `create_response_draft`, not `send_email` or `send_draft`.
 
 ## Provider type values
 
@@ -69,6 +75,8 @@ either targets the first configured account or uses smart routing — both
 can silently target the wrong account. Treat the `accountId` parameter as
 effectively required for any tool that writes data
 (`send_email`, `create_event`, `create_contact`, `delete_email`, etc.).
+The draft tools (`create_draft`, `create_response_draft`, `update_draft`,
+`delete_draft`, `send_draft`) require it outright.
 
 The exceptions where omitting `accountId` is fine:
 

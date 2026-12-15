@@ -36,6 +36,9 @@ public sealed class UnsubscribeExecutor(
             };
         }
 
+        // Log only the host: the full URL often carries the subscriber's address or a token.
+        var host = Uri.TryCreate(info.HttpsUrl, UriKind.Absolute, out var uri) ? uri.Host : "(invalid)";
+
         try
         {
             var client = httpClientFactory.CreateClient("Unsubscribe");
@@ -43,12 +46,12 @@ public sealed class UnsubscribeExecutor(
                 new KeyValuePair<string, string>("List-Unsubscribe", "One-Click")
             ]);
 
-            logger.LogInformation("Executing one-click unsubscribe POST to {Url}", info.HttpsUrl);
+            logger.LogInformation("Executing one-click unsubscribe POST to {Host}", host);
             var response = await client.PostAsync(info.HttpsUrl, content, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
-                logger.LogInformation("One-click unsubscribe succeeded for {Url}", info.HttpsUrl);
+                logger.LogInformation("One-click unsubscribe succeeded for {Host}", host);
                 return new UnsubscribeResult
                 {
                     Success = true,
@@ -58,8 +61,8 @@ public sealed class UnsubscribeExecutor(
             }
 
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            logger.LogWarning("One-click unsubscribe returned {StatusCode} for {Url}: {Body}",
-                response.StatusCode, info.HttpsUrl, responseBody);
+            logger.LogWarning("One-click unsubscribe returned {StatusCode} for {Host} (body {BodyLength} chars)",
+                response.StatusCode, host, responseBody.Length);
 
             return new UnsubscribeResult
             {
@@ -80,7 +83,7 @@ public sealed class UnsubscribeExecutor(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Error executing one-click unsubscribe to {Url}", info.HttpsUrl);
+            logger.LogError(ex, "Error executing one-click unsubscribe to {Host}", host);
             return new UnsubscribeResult
             {
                 Success = false,

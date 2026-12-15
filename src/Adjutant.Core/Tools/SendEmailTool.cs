@@ -19,11 +19,7 @@ public sealed class SendEmailTool(
     IAttachmentStore attachmentStore,
     ILogger<SendEmailTool> logger)
 {
-    // Total decoded attachment payload limit per message. Keeps the JSON tool
-    // call within agent limits and matches typical provider caps (~25 MB).
-    private const long MaxTotalAttachmentBytes = 25L * 1024 * 1024;
-
-    [McpServerTool, Description("Send an email, optionally with file attachments. If accountId is omitted, smart routing selects the account whose domains match the first recipient's email domain; if no match, the first configured account is used. Provide accountId explicitly to guarantee which account sends the message.")]
+    [McpServerTool, Description("Send an email, optionally with file attachments. If accountId is omitted, smart routing selects the account whose domains match the first recipient's email domain; if no match, the first configured account is used. Provide accountId explicitly to guarantee which account sends the message. To leave a message for the user to review and send themselves, use create_draft or create_response_draft instead.")]
     public async Task<string> SendEmail(
         [Description("Recipient email address(es). Supply as a JSON array of strings, e.g. [\"alice@example.com\"] or [\"alice@example.com\",\"bob@example.com\"].")] List<string> to,
         [Description("Email subject line")] string subject,
@@ -33,7 +29,8 @@ public sealed class SendEmailTool(
         [Description("CC recipient email addresses")] List<string>? cc = null,
         [Description("Optional file attachments as a JSON array. Each item must set EITHER \"attachmentId\" (preferred for anything non-trivial: upload the file via POST /attachments first to get the ID) OR \"base64Content\" (the raw bytes encoded as base64; use only for very small files). \"name\" is required when using base64Content and optional when using attachmentId. \"contentType\" is optional. Total decoded payload per message must stay under 25 MB; Microsoft 365 and Outlook.com cap each individual attachment at 3 MB. Examples: [{\"attachmentId\":\"AbCd...\"}] or [{\"name\":\"x.pdf\",\"base64Content\":\"...\"}].")] List<OutboundEmailAttachment>? attachments = null,
         [Description("Plain-text body for multipart/alternative messages. Required when bodyFormat is 'multipart'.")] string? textBody = null,
-        [Description("HTML body for multipart/alternative messages. Required when bodyFormat is 'multipart'. Must contain actual HTML markup.")] string? htmlBody = null)
+        [Description("HTML body for multipart/alternative messages. Required when bodyFormat is 'multipart'. Must contain actual HTML markup.")] string? htmlBody = null,
+        [Description("BCC recipient email addresses. Not visible to the other recipients.")] List<string>? bcc = null)
     {
         // Strip CDATA wrappers if present (LLMs sometimes wrap content in XML CDATA)
         body = StripCdataWrapper(body);
@@ -50,19 +47,14 @@ public sealed class SendEmailTool(
         if (to is null || to.Count == 0)
             throw new McpException("At least one recipient address is required in the 'to' field.");
 
-        if (attachments is { Count: > 0 })
-        {
-            var shapeError = ValidateAttachmentShapes(attachments);
-            if (shapeError != null)
-                throw new McpException(shapeError);
-        }
+        OutboundAttachmentResolver.ValidateShapes(attachments);
 
         var toJoined = string.Join(", ", to);
 
         // Recipient addresses and the subject line are personal data, so the log records only
         // how many recipients there are.
         logger.LogInformation("Sending email: recipients={RecipientCount}, accountId={AccountId}",
-            to.Count, accountId);
+            to.Count + (cc?.Count ?? 0) + (bcc?.Count ?? 0), accountId);
 
         // Determine which account to use
         Models.AccountInfo account;
@@ -116,15 +108,11 @@ public sealed class SendEmailTool(
             account = selected;
         }
 
-        List<OutboundEmailAttachment>? resolvedAttachments = null;
-        if (attachments is { Count: > 0 })
-        {
-            // A refused send must leave single-use attachments available for retry.
-            var (resolved, consumeError) = ResolveAttachments(attachments);
-            if (consumeError != null)
-                throw new McpException(consumeError);
-            resolvedAttachments = resolved;
-        }
+        // A refused send must leave single-use attachments available for retry, so they are
+        // resolved only after every check that can refuse the call.
+        var resolvedAttachments = attachments is { Count: > 0 }
+            ? OutboundAttachmentResolver.Resolve(attachmentStore, attachments)
+            : null;
 
         try
         {
@@ -132,7 +120,7 @@ public sealed class SendEmailTool(
             var provider = providerFactory.GetProvider(account.Provider);
             var messageId = await provider.SendEmailAsync(
                 account.Id, toJoined, subject, body, bodyFormat, cc, resolvedAttachments,
-                textBody, htmlBody, CancellationToken.None);
+                textBody, htmlBody, bcc, CancellationToken.None);
 
             var result = new
             {
@@ -153,92 +141,6 @@ public sealed class SendEmailTool(
             logger.LogError(ex, "Error in send_email tool");
             throw ToolGuard.Failure("send email", ex);
         }
-    }
-
-    /// <summary>
-    /// First pass: structural validation only. Does NOT touch the attachment
-    /// store. Returns an error string for the caller, or null if all items are
-    /// well-formed.
-    /// </summary>
-    private static string? ValidateAttachmentShapes(List<OutboundEmailAttachment> attachments)
-    {
-        long inlineEstimatedBytes = 0;
-        for (var i = 0; i < attachments.Count; i++)
-        {
-            var att = attachments[i];
-            var hasInline = !string.IsNullOrEmpty(att.Base64Content);
-            var hasId = !string.IsNullOrEmpty(att.AttachmentId);
-
-            if (hasInline && hasId)
-            {
-                return $"attachments[{i}]: set either 'base64Content' or 'attachmentId', not both.";
-            }
-            if (!hasInline && !hasId)
-            {
-                return $"attachments[{i}]: set either 'base64Content' (inline bytes) or 'attachmentId' (from POST /attachments).";
-            }
-            if (hasInline && string.IsNullOrWhiteSpace(att.Name))
-            {
-                return $"attachments[{i}].name is required when using base64Content.";
-            }
-            if (hasInline)
-            {
-                // Cheap size estimate from base64 length; overestimates by up
-                // to 2 bytes per attachment, which is fine for the 25 MB cap.
-                var len = att.Base64Content!.Length;
-                inlineEstimatedBytes += (long)(len / 4) * 3;
-                if (inlineEstimatedBytes > MaxTotalAttachmentBytes)
-                {
-                    return $"Total inline attachment size exceeds {MaxTotalAttachmentBytes:N0} bytes.";
-                }
-            }
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Second pass: resolves any <see cref="OutboundEmailAttachment.AttachmentId"/>
-    /// entries to inline bytes by consuming them from the store. Single-use:
-    /// successfully consumed IDs are removed, so an error after this point
-    /// requires the agent to re-upload.
-    /// </summary>
-    private (List<OutboundEmailAttachment>? resolved, string? error) ResolveAttachments(
-        List<OutboundEmailAttachment> attachments)
-    {
-        var result = new List<OutboundEmailAttachment>(attachments.Count);
-        long totalBytes = 0;
-
-        for (var i = 0; i < attachments.Count; i++)
-        {
-            var att = attachments[i];
-
-            if (!string.IsNullOrEmpty(att.AttachmentId))
-            {
-                var stored = attachmentStore.TryConsume(att.AttachmentId);
-                if (stored == null)
-                {
-                    return (null, $"attachments[{i}]: attachmentId '{att.AttachmentId}' is unknown or expired, or this credential cannot access it. Upload the file or fetch the attachment again.");
-                }
-                totalBytes += stored.Bytes.Length;
-                if (totalBytes > MaxTotalAttachmentBytes)
-                {
-                    return (null, $"Total attachment size exceeds {MaxTotalAttachmentBytes:N0} bytes.");
-                }
-                result.Add(new OutboundEmailAttachment
-                {
-                    Name = string.IsNullOrWhiteSpace(att.Name) ? stored.Name : att.Name,
-                    ContentType = att.ContentType ?? stored.ContentType,
-                    Base64Content = Convert.ToBase64String(stored.Bytes),
-                });
-            }
-            else
-            {
-                // Inline base64 — already validated by ValidateAttachmentShapes.
-                result.Add(att);
-            }
-        }
-
-        return (result, null);
     }
 
     /// <summary>

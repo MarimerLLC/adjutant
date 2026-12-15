@@ -45,9 +45,9 @@ hand-orchestrating the underlying tool calls:
 | `schedule_meeting` | Find a free slot and create the event | `get_calendar_events` + `create_event` |
 | `respond_to_invite` | Review an invite with conflicts and submit accept/tentative/decline | `get_calendar_event_details` + `get_calendar_events` + `respond_to_event` |
 | `email_triage` | Classify unread mail into action / FYI / ignore | `get_emails(unreadOnly=true)` + reasoning |
-| `draft_reply` | Read an email and draft a reply in a given tone | `get_email_details` + `send_email` |
+| `draft_reply` | Read an email and draft a reply in a given tone; saved as a draft for review when the account permits `emailDraft` | `get_email_details` + `create_response_draft` (or `send_email`) |
 | `find_emails_about` | Search a topic and summarize findings | `search_emails` + `get_email_details` × N |
-| `forward_with_attachments` | Forward an email plus its files using the stash flow | `get_email_details` + `get_email_attachment` × N + `send_email` |
+| `forward_with_attachments` | Forward an email plus its files; a forward draft when the account permits `emailDraft`, else the stash flow | `create_response_draft(kind="forward")`, or `get_email_details` + `get_email_attachment` × N + `send_email` |
 | `bulk_unsubscribe` | Find marketing mail, unsubscribe, optionally clean up | `search_emails` + `get_unsubscribe_info` + `unsubscribe_from_email` (+ `bulk_delete_emails`) |
 | `contact_summary` | Cross-account profile for a person | `search_contacts` + `get_contact_details` + `search_emails` |
 
@@ -63,6 +63,8 @@ than reconstructing the steps yourself.
   `get_email_attachment`, `get_contextual_email_summary`
 - **Email write**: `send_email`, `delete_email`, `mark_email_as_read`,
   `move_email`
+- **Email drafts** (for the user to review): `create_draft`,
+  `create_response_draft`, `update_draft`, `delete_draft`, `send_draft`
 - **Email bulk**: `bulk_delete_emails`, `bulk_mark_emails_as_read`,
   `bulk_move_emails`
 - **Email unsubscribe**: `get_unsubscribe_info`, `unsubscribe_from_email`

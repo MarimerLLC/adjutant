@@ -18,7 +18,7 @@ public sealed class GetEmailsTool(
     IProviderServiceFactory providerFactory,
     ILogger<GetEmailsTool> logger)
 {
-    [McpServerTool, Description("Get recent emails from one or all accounts, sorted newest first. Returns id, accountId, subject, from, receivedDateTime, isRead, hasAttachments. Use get_email_details for full body content. Use accountId from list_accounts to scope to a specific account.")]
+    [McpServerTool, Description("Get recent emails from one or all accounts, sorted newest first. Returns id, accountId, subject, from, receivedDateTime, isRead, hasAttachments, isDraft, draftId (the id the draft tools take; null unless isDraft). Use get_email_details for full body content. Use accountId from list_accounts to scope to a specific account.")]
     public async Task<string> GetEmails(
         [Description("Account ID to query, or omit for all accounts. Obtain from list_accounts.")] string? accountId = null,
         [Description("Maximum number of emails to return per account (default 20)")] int count = 20,
@@ -91,7 +91,9 @@ public sealed class GetEmailsTool(
                     from = e.From,
                     receivedDateTime = e.ReceivedDateTime,
                     isRead = e.IsRead,
-                    hasAttachments = e.HasAttachments
+                    hasAttachments = e.HasAttachments,
+                    isDraft = e.IsDraft,
+                    draftId = e.DraftId
                 }),
                 warnings = warnings.Count > 0 ? warnings : null
             };

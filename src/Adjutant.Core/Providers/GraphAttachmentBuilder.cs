@@ -43,12 +43,15 @@ internal static class GraphAttachmentBuilder
                     nameof(attachments));
             }
 
-            result.Add(new FileAttachment
+            var file = new FileAttachment
             {
                 Name = att.Name,
-                ContentType = att.ContentType,
                 ContentBytes = bytes,
-            });
+            };
+            // Kiota serializes an assigned null; leave contentType unset when it is unknown.
+            if (!string.IsNullOrWhiteSpace(att.ContentType))
+                file.ContentType = att.ContentType;
+            result.Add(file);
         }
         return result;
     }

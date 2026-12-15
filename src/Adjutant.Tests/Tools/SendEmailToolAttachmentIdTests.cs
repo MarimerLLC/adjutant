@@ -183,10 +183,10 @@ public class SendEmailToolAttachmentIdTests
             account.Id, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
             Arg.Any<string>(), Arg.Any<List<string>?>(),
             Arg.Any<IReadOnlyList<OutboundEmailAttachment>?>(),
-            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<List<string>?>(), Arg.Any<CancellationToken>())
             .Callback((string _, string _, string _, string _, string _,
                        List<string>? _, IReadOnlyList<OutboundEmailAttachment>? atts,
-                       string? _, string? _, CancellationToken _) =>
+                       string? _, string? _, List<string>? _, CancellationToken _) =>
             {
                 capture(atts);
                 return Task.FromResult("msg-1");

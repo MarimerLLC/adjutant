@@ -74,7 +74,10 @@ public static class NetworkGuard
         TimeSpan? timeout = null, ILogger? logger = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (timeout is { } limit)
+        // CancelAfter(Zero) only arms a timer, so a fast lookup and connect could finish first.
+        if (timeout <= TimeSpan.Zero)
+            deadline.Cancel();
+        else if (timeout is { } limit)
             deadline.CancelAfter(limit);
 
         try

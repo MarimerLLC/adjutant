@@ -24,8 +24,8 @@ public sealed class SearchContactsTool(
         [Description("Specific account ID, or omit for all accounts")] string? accountId = null,
         [Description("Number of contacts to retrieve")] int count = 50)
     {
-        logger.LogInformation("Searching contacts: query={Query}, accountId={AccountId}, count={Count}",
-            query, accountId, count);
+        logger.LogInformation("Searching contacts: queryLength={QueryLength}, accountId={AccountId}, count={Count}",
+            query?.Length ?? 0, accountId, count);
 
         if (string.IsNullOrWhiteSpace(query))
             throw new McpException("query is required");
@@ -97,8 +97,8 @@ public sealed class SearchContactsTool(
                 warnings = warnings.Count > 0 ? warnings : null
             };
 
-            logger.LogInformation("Found {Count} contacts matching '{Query}' from {AccountCount} accounts",
-                allContacts.Count, query, validAccounts.Count);
+            logger.LogInformation("Found {Count} contacts matching the search from {AccountCount} accounts",
+                allContacts.Count, validAccounts.Count);
 
             return JsonSerializer.Serialize(response, new JsonSerializerOptions
             {

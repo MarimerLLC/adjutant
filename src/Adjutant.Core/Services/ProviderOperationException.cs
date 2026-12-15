@@ -21,3 +21,15 @@ public class ProviderOperationException : InvalidOperationException
     {
     }
 }
+
+/// <summary>
+/// Thrown by the draft operations when the id names a message that is not a draft, so
+/// <c>update_draft</c>, <c>delete_draft</c> and <c>send_draft</c> can never act on other mail.
+/// </summary>
+public sealed class NotADraftException(string draftId)
+    : ProviderOperationException(
+        $"'{draftId}' is not a draft. update_draft, delete_draft and send_draft only work on drafts; " +
+        "list them with get_emails(folder: \"drafts\").")
+{
+    public string DraftId { get; } = draftId;
+}

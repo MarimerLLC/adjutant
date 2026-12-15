@@ -194,7 +194,7 @@ public static class AttachmentEndpoints
         var result = store.TryPut(file.FileName, file.ContentType, bytes, out var stored);
         if (result != AttachmentPutResult.Stored || stored is null)
         {
-            logger.LogWarning("Attachment upload rejected ({Reason}): name={Name}, size={Size}", result, file.FileName, bytes.Length);
+            logger.LogWarning("Attachment upload rejected ({Reason}): size={Size}", result, bytes.Length);
             return result switch
             {
                 AttachmentPutResult.TooLarge => Results.Problem(

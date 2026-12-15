@@ -223,6 +223,7 @@ public class Program
             .WithTools<AttachmentLinkTool>()
             .WithTools<Adjutant.Core.Tools.SearchEmailsTool>()
             .WithTools<Adjutant.Core.Tools.SendEmailTool>()
+            .WithTools<Adjutant.Core.Tools.EmailDraftTools>()
             .WithTools<Adjutant.Core.Tools.DeleteEmailTool>()
             .WithTools<Adjutant.Core.Tools.MarkEmailAsReadTool>()
             .WithTools<Adjutant.Core.Tools.MoveEmailTool>()

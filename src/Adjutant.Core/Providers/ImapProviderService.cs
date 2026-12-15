@@ -182,7 +182,8 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
             SentFolder: Get(pc, "sentFolder", DefaultSent),
             TrashFolder: Get(pc, "trashFolder", DefaultTrash),
             JunkFolder: Get(pc, "junkFolder", DefaultJunk),
-            Account: account);
+            Account: account,
+            DraftsFolder: pc.TryGetValue("draftsFolder", out var drafts) && !string.IsNullOrWhiteSpace(drafts) ? drafts.Trim() : null);
 
         static string Get(IDictionary<string, string> d, string key, string fallback) =>
             d.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : fallback;
@@ -501,8 +502,9 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
             var summary = (await folder.FetchAsync(new[] { new UniqueId(uid) }, EnvelopeItems, cancellationToken))
                 .FirstOrDefault();
             var isRead = summary?.Flags?.HasFlag(MessageFlags.Seen) ?? true;
+            var isDraft = summary?.Flags?.HasFlag(MessageFlags.Draft) ?? false;
 
-            return MessageToEmail(message, folderName, uidValidity, uid, accountId, isRead);
+            return MessageToEmail(message, folderName, uidValidity, uid, accountId, isRead, isDraft);
         }, cancellationToken);
     }
 
@@ -567,6 +569,7 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         IReadOnlyList<OutboundEmailAttachment>? attachments = null,
         string? textBody = null,
         string? htmlBody = null,
+        List<string>? bcc = null,
         CancellationToken cancellationToken = default)
     {
         var cfg = await ResolveConfigAsync(accountId);
@@ -579,6 +582,11 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         {
             foreach (var addr in cc)
                 message.Cc.Add(MailboxAddress.Parse(addr));
+        }
+        if (bcc is { Count: > 0 })
+        {
+            foreach (var addr in bcc)
+                message.Bcc.Add(MailboxAddress.Parse(addr));
         }
         message.Subject = subject;
 
@@ -611,14 +619,22 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
             { Text = body };
         }
 
+        await SendAndFileAsync(cfg, message, cancellationToken);
+        return message.MessageId ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Sends <paramref name="message"/> over SMTP, then APPENDs it to the Sent folder so it shows
+    /// up in the user's Sent box. The APPEND failing is logged, not thrown: the message went out.
+    /// </summary>
+    private async Task SendAndFileAsync(ImapAccountConfig cfg, MimeMessage message, CancellationToken cancellationToken)
+    {
         using (var smtp = await OpenSmtpAsync(cfg, cancellationToken))
         {
             await smtp.SendAsync(message, cancellationToken);
             await smtp.DisconnectAsync(true, cancellationToken);
         }
 
-        // APPEND to sent folder so the message shows up in the user's Sent box.
-        // Failure here is non-fatal — the message did go out.
         try
         {
             await WithImapAsync(cfg, async imap =>
@@ -632,11 +648,234 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         {
             _logger.LogWarning(ex,
                 "Failed to APPEND sent message to {Folder} for account {AccountId}; message was still delivered.",
-                cfg.SentFolder, accountId);
+                cfg.SentFolder, cfg.AccountId);
+        }
+    }
+
+    // ── Drafts ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The IMAP keyword for a draft marker: <c>$</c> plus the name, keeping only characters
+    /// an IMAP atom allows. Null when there is no marker.
+    /// </summary>
+    internal static string? MarkerKeyword(string? marker)
+    {
+        if (string.IsNullOrWhiteSpace(marker))
+            return null;
+        var atom = new string(marker.Where(c => c is > ' ' and < (char)127 && "(){%*\"\\]".IndexOf(c) < 0).ToArray());
+        return atom.Length == 0 ? null : atom.StartsWith('$') ? atom : "$" + atom;
+    }
+
+    /// <summary>
+    /// The APPEND for a draft: flagged <c>\Draft</c> and <c>\Seen</c>, so mail clients show it
+    /// as a draft and not as unread mail, with the given keywords.
+    /// </summary>
+    internal static AppendRequest BuildDraftAppend(MimeMessage message, IEnumerable<string>? keywords)
+    {
+        var request = new AppendRequest(message, MessageFlags.Draft | MessageFlags.Seen)
+        {
+            InternalDate = DateTimeOffset.Now
+        };
+        var set = keywords?.Where(k => !string.IsNullOrWhiteSpace(k)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (set is { Count: > 0 })
+            request.Keywords = set;
+        return request;
+    }
+
+    /// <summary>
+    /// The account's Drafts folder: the configured <c>draftsFolder</c>, else the server's
+    /// SPECIAL-USE \Drafts folder. Never a guess by name: a draft saved to the wrong folder is
+    /// one the person never sees.
+    /// </summary>
+    private static async Task<IMailFolder> ResolveDraftsFolderAsync(
+        ImapClient client, ImapAccountConfig cfg, CancellationToken ct)
+    {
+        if (cfg.DraftsFolder is not null)
+        {
+            try
+            {
+                return await client.GetFolderAsync(cfg.DraftsFolder, ct);
+            }
+            catch (FolderNotFoundException ex)
+            {
+                throw new ProviderOperationException(
+                    $"IMAP folder '{cfg.DraftsFolder}' (the account's 'draftsFolder' setting) was not found on account '{cfg.AccountId}'.", ex);
+            }
+        }
+
+        return GetSpecialFolder(client, SpecialFolder.Drafts)
+            ?? throw new ProviderOperationException(
+                $"IMAP account '{cfg.AccountId}' has no known Drafts folder: the server advertises no SPECIAL-USE \\Drafts folder. " +
+                "Set 'draftsFolder' in the account's providerConfig to the name of its Drafts folder.");
+    }
+
+    /// <summary>Appends a draft to the open Drafts folder and returns its email id.</summary>
+    private static async Task<string> AppendDraftAsync(
+        IMailFolder drafts, MimeMessage message, IEnumerable<string>? keywords, CancellationToken ct)
+    {
+        // Servers that don't accept custom keywords would reject the whole APPEND.
+        var usable = (drafts.PermanentFlags & MessageFlags.UserDefined) != 0 ? keywords : null;
+        var uid = await drafts.AppendAsync(BuildDraftAppend(message, usable), ct);
+
+        if (uid is null && !string.IsNullOrEmpty(message.MessageId))
+        {
+            // No UIDPLUS: find the new message by its Message-ID.
+            var found = await drafts.SearchAsync(SearchQuery.HeaderContains("Message-ID", message.MessageId), ct);
+            uid = found.OrderByDescending(u => u.Id).Cast<UniqueId?>().FirstOrDefault();
+        }
+
+        if (uid is null)
+            throw new ProviderOperationException(
+                "The draft was saved, but the IMAP server did not report its id. Find it with get_emails(folder: \"drafts\").");
+
+        return FormatEmailId(drafts.FullName, drafts.UidValidity, uid.Value.Id);
+    }
+
+    private sealed record LoadedDraft(IMailFolder Folder, UniqueId Uid, MimeMessage Message, IReadOnlySet<string> Keywords);
+
+    /// <summary>
+    /// Opens the Drafts folder read-write and loads the draft. Throws
+    /// <see cref="NotADraftException"/> when the id names a message outside the Drafts folder.
+    /// </summary>
+    private static async Task<LoadedDraft> LoadDraftAsync(
+        ImapClient client, ImapAccountConfig cfg, string draftId, CancellationToken ct)
+    {
+        var (folderName, uidValidity, uid) = ParseEmailId(draftId);
+        var drafts = await ResolveDraftsFolderAsync(client, cfg, ct);
+        if (!string.Equals(drafts.FullName, folderName, StringComparison.Ordinal))
+            throw new NotADraftException(draftId);
+
+        await drafts.OpenAsync(FolderAccess.ReadWrite, ct);
+        EnsureUidValidity(drafts, uidValidity, cfg.AccountId, folderName);
+
+        var id = new UniqueId(uid);
+        var summary = (await drafts.FetchAsync(new[] { id }, MessageSummaryItems.Flags | MessageSummaryItems.UniqueId, ct))
+            .FirstOrDefault()
+            ?? throw new ProviderOperationException($"Draft '{draftId}' was not found.");
+        var message = await drafts.GetMessageAsync(id, ct);
+
+        return new LoadedDraft(drafts, id, message,
+            summary.Keywords?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static async Task RemoveAsync(ImapClient client, IMailFolder folder, UniqueId uid, CancellationToken ct)
+    {
+        await folder.AddFlagsAsync(uid, MessageFlags.Deleted, true, ct);
+        if ((client.Capabilities & ImapCapabilities.UidPlus) != 0)
+            await folder.ExpungeAsync(new[] { uid }, ct);
+        else
+            await folder.ExpungeAsync(ct);
+    }
+
+    public async Task<DraftWriteResult> CreateDraftAsync(
+        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
+    {
+        var cfg = await ResolveConfigAsync(accountId);
+        var message = DraftMimeBuilder.CreateNew(draft, MailboxAddress.Parse(cfg.Username));
+
+        var id = await WithImapAsync(cfg, async client =>
+        {
+            var drafts = await ResolveDraftsFolderAsync(client, cfg, cancellationToken);
+            await drafts.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
+            return await AppendDraftAsync(drafts, message, KeywordsFor(draft.Marker), cancellationToken);
+        }, cancellationToken);
+
+        return new DraftWriteResult { DraftId = id, EmailId = id, WebLink = null, Threaded = false };
+    }
+
+    public async Task<DraftWriteResult> CreateResponseDraftAsync(
+        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
+        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
+    {
+        var (folderName, uidValidity, uid) = ParseEmailId(emailId);
+        var cfg = await ResolveConfigAsync(accountId);
+
+        var (id, threaded) = await WithImapAsync(cfg, async client =>
+        {
+            var source = await OpenFolderAsync(client, folderName, FolderAccess.ReadOnly, cancellationToken);
+            EnsureUidValidity(source, uidValidity, accountId, folderName);
+            var original = await source.GetMessageAsync(new UniqueId(uid), cancellationToken);
+
+            var message = DraftMimeBuilder.CreateResponse(
+                original, kind, draft, cfg.Username, includeOriginalAttachments, MailboxAddress.Parse(cfg.Username));
+
+            var drafts = await ResolveDraftsFolderAsync(client, cfg, cancellationToken);
+            await drafts.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
+            var draftId = await AppendDraftAsync(drafts, message, KeywordsFor(draft.Marker), cancellationToken);
+            return (draftId, !string.IsNullOrEmpty(original.MessageId));
+        }, cancellationToken);
+
+        return new DraftWriteResult { DraftId = id, EmailId = id, WebLink = null, Threaded = threaded };
+    }
+
+    public async Task<DraftWriteResult> UpdateDraftAsync(
+        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
+    {
+        var cfg = await ResolveConfigAsync(accountId);
+
+        var (id, threaded) = await WithImapAsync(cfg, async client =>
+        {
+            var loaded = await LoadDraftAsync(client, cfg, draftId, cancellationToken);
+            DraftMimeBuilder.ApplyChanges(loaded.Message, changes);
+
+            // IMAP messages are immutable: append the new version (keeping the old one's
+            // keywords, such as the marker), then remove the old one. The id changes.
+            var newId = await AppendDraftAsync(loaded.Folder, loaded.Message, loaded.Keywords, cancellationToken);
+            await RemoveAsync(client, loaded.Folder, loaded.Uid, cancellationToken);
+            return (newId, !string.IsNullOrEmpty(loaded.Message.InReplyTo));
+        }, cancellationToken);
+
+        return new DraftWriteResult { DraftId = id, EmailId = id, WebLink = null, Threaded = threaded };
+    }
+
+    public async Task DeleteDraftAsync(
+        string accountId, string draftId, CancellationToken cancellationToken = default)
+    {
+        var cfg = await ResolveConfigAsync(accountId);
+        await WithImapAsync(cfg, async client =>
+        {
+            var loaded = await LoadDraftAsync(client, cfg, draftId, cancellationToken);
+            await RemoveAsync(client, loaded.Folder, loaded.Uid, cancellationToken);
+        }, cancellationToken);
+    }
+
+    public async Task<string> SendDraftAsync(
+        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
+    {
+        var cfg = await ResolveConfigAsync(accountId);
+
+        // Re-read the draft as stored, so edits made by hand are what goes out. Keywords (the
+        // marker) are IMAP flags, not part of the MIME, so the Sent copy has none.
+        var message = await WithImapAsync(cfg, async client =>
+            (await LoadDraftAsync(client, cfg, draftId, cancellationToken)).Message, cancellationToken);
+
+        if (!DraftMimeBuilder.HasRecipients(message))
+            throw new ProviderOperationException(
+                $"Draft '{draftId}' has no recipients. Add them with update_draft before sending.");
+        if (message.From.Count == 0)
+            message.From.Add(MailboxAddress.Parse(cfg.Username));
+
+        await SendAndFileAsync(cfg, message, cancellationToken);
+
+        // The message went out; a draft left behind would invite a second send.
+        try
+        {
+            await WithImapAsync(cfg, async client =>
+            {
+                var loaded = await LoadDraftAsync(client, cfg, draftId, cancellationToken);
+                await RemoveAsync(client, loaded.Folder, loaded.Uid, cancellationToken);
+            }, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Sent draft for account {AccountId} but could not remove it from Drafts", accountId);
         }
 
         return message.MessageId ?? string.Empty;
     }
+
+    private static IEnumerable<string>? KeywordsFor(string? marker) =>
+        MarkerKeyword(marker) is { } keyword ? [keyword] : null;
 
     public async Task DeleteEmailAsync(
         string accountId, string emailId, CancellationToken cancellationToken = default)
@@ -888,13 +1127,15 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
             BodyFormat = "text",
             ReceivedDateTime = (s.InternalDate ?? envelope?.Date ?? DateTimeOffset.MinValue).UtcDateTime,
             IsRead = s.Flags?.HasFlag(MessageFlags.Seen) ?? false,
+            IsDraft = s.Flags?.HasFlag(MessageFlags.Draft) ?? false,
+            DraftId = s.Flags?.HasFlag(MessageFlags.Draft) == true ? FormatEmailId(folder, uidValidity, s.UniqueId.Id) : null,
             HasAttachments = hasAttachments,
             UnsubscribeInfo = UnsubscribeHeaderParser.Parse(listUnsub, listUnsubPost)
         };
     }
 
     private static EmailMessage MessageToEmail(
-        MimeMessage m, string folder, uint uidValidity, uint uid, string accountId, bool isRead)
+        MimeMessage m, string folder, uint uidValidity, uint uid, string accountId, bool isRead, bool isDraft = false)
     {
         var from = m.From.Mailboxes.FirstOrDefault();
         var (body, format) = ExtractBody(m);
@@ -925,6 +1166,8 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
             BodyFormat = format,
             ReceivedDateTime = m.Date.UtcDateTime,
             IsRead = isRead,
+            IsDraft = isDraft,
+            DraftId = isDraft ? FormatEmailId(folder, uidValidity, uid) : null,
             HasAttachments = attachments.Count > 0,
             Attachments = attachments,
             UnsubscribeInfo = UnsubscribeHeaderParser.Parse(
@@ -967,7 +1210,8 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         string SmtpHost, int SmtpPort,
         string Username, string Password,
         string InboxFolder, string SentFolder, string TrashFolder, string JunkFolder,
-        AccountInfo Account);
+        AccountInfo Account,
+        string? DraftsFolder = null);
 
     // ── Disposal ─────────────────────────────────────────────────────
 

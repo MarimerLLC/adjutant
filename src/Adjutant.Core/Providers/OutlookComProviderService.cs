@@ -87,7 +87,7 @@ public class OutlookComProviderService : IOutlookComProviderService
             {
                 config.QueryParameters.Top = count;
                 config.QueryParameters.Orderby = ["receivedDateTime desc"];
-                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview"];
+                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview", "isDraft"];
                 
                 if (unreadOnly)
                 {
@@ -113,7 +113,9 @@ public class OutlookComProviderService : IOutlookComProviderService
                         BodyFormat = "text",
                         ReceivedDateTime = message.ReceivedDateTime?.UtcDateTime ?? DateTime.MinValue,
                         IsRead = message.IsRead ?? false,
-                        HasAttachments = message.HasAttachments ?? false
+                        HasAttachments = message.HasAttachments ?? false,
+                        IsDraft = message.IsDraft ?? false,
+                        DraftId = message.IsDraft == true ? message.Id : null
                     });
                 }
             }
@@ -147,13 +149,13 @@ public class OutlookComProviderService : IOutlookComProviderService
             // Microsoft Graph $search and $filter cannot be combined on messages.
             // Use $search for text search, filter client-side for dates.
             
-            _logger.LogDebug("Searching Outlook.com emails with query: {Query}, fromDate: {FromDate}, toDate: {ToDate}", 
-                query, fromDate, toDate);
+            _logger.LogDebug("Searching Outlook.com emails with queryLength: {QueryLength}, fromDate: {FromDate}, toDate: {ToDate}", 
+                query.Length, fromDate, toDate);
 
             // $orderby is not supported with $search — sort client-side instead. Request more
             // results when dates are filtered client-side.
             var top = (fromDate.HasValue || toDate.HasValue) ? count * 3 : count;
-            string[] select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview"];
+            string[] select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview", "isDraft"];
             var search = GraphSearchQueryBuilder.Build(query);
 
             // Without a folder, search the whole mailbox. Mailbox-wide $search doesn't return
@@ -198,7 +200,9 @@ public class OutlookComProviderService : IOutlookComProviderService
                         BodyFormat = "text",
                         ReceivedDateTime = receivedDate,
                         IsRead = message.IsRead ?? false,
-                        HasAttachments = message.HasAttachments ?? false
+                        HasAttachments = message.HasAttachments ?? false,
+                        IsDraft = message.IsDraft ?? false,
+                        DraftId = message.IsDraft == true ? message.Id : null
                     });
                     
                     if (result.Count >= count)
@@ -206,13 +210,13 @@ public class OutlookComProviderService : IOutlookComProviderService
                 }
             }
 
-            _logger.LogInformation("Search returned {Count} emails from Outlook.com account {AccountId} for query '{Query}'",
-                result.Count, accountId, query);
+            _logger.LogInformation("Search returned {Count} emails from Outlook.com account {AccountId} for a query of {QueryLength} chars",
+                result.Count, accountId, query.Length);
             return result.OrderByDescending(e => e.ReceivedDateTime);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error searching emails from Outlook.com account {AccountId} with query '{Query}'", accountId, query);
+            _logger.LogError(ex, "Error searching emails from Outlook.com account {AccountId} with a query of {QueryLength} chars", accountId, query.Length);
             throw;
         }
     }
@@ -231,7 +235,7 @@ public class OutlookComProviderService : IOutlookComProviderService
 
             var message = await graphClient.Me.Messages[emailId].GetAsync(config =>
             {
-                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "body", "internetMessageHeaders"];
+                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "body", "internetMessageHeaders", "isDraft"];
             }, cancellationToken);
 
             if (message == null)
@@ -273,6 +277,8 @@ public class OutlookComProviderService : IOutlookComProviderService
                 ReceivedDateTime = message.ReceivedDateTime?.UtcDateTime ?? DateTime.MinValue,
                 IsRead = message.IsRead ?? false,
                 HasAttachments = message.HasAttachments ?? false,
+                IsDraft = message.IsDraft ?? false,
+                DraftId = message.IsDraft == true ? message.Id : null,
                 Attachments = attachments,
                 UnsubscribeInfo = Utilities.UnsubscribeHeaderParser.Parse(listUnsubscribe, listUnsubscribePost)
             };
@@ -369,6 +375,7 @@ public class OutlookComProviderService : IOutlookComProviderService
         IReadOnlyList<OutboundEmailAttachment>? attachments = null,
         string? textBody = null,
         string? htmlBody = null,
+        List<string>? bcc = null,
         CancellationToken cancellationToken = default)
     {
         var token = await GetAccessTokenAsync(accountId, cancellationToken);
@@ -421,6 +428,19 @@ public class OutlookComProviderService : IOutlookComProviderService
                     .ToList();
             }
 
+            if (bcc is { Count: > 0 })
+            {
+                message.BccRecipients = bcc
+                    .Select(email => new Recipient
+                    {
+                        EmailAddress = new Microsoft.Graph.Models.EmailAddress
+                        {
+                            Address = email.Trim()
+                        }
+                    })
+                    .ToList();
+            }
+
             if (attachments is { Count: > 0 })
             {
                 message.Attachments = GraphAttachmentBuilder.Build(attachments);
@@ -441,6 +461,54 @@ public class OutlookComProviderService : IOutlookComProviderService
             _logger.LogError(ex, "Error sending email from Outlook.com account {AccountId}", accountId);
             throw;
         }
+    }
+
+    // ── Drafts ─────────────────────────────────────────────────────────
+
+    private async Task<GraphServiceClient> CreateGraphClientAsync(string accountId, CancellationToken cancellationToken) =>
+        new(new BearerTokenAuthenticationProvider(await GetAccessTokenAsync(accountId, cancellationToken)));
+
+    public async Task<DraftWriteResult> CreateDraftAsync(
+        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        var result = await GraphMailDrafts.CreateAsync(graph, draft, cancellationToken);
+        _logger.LogInformation("Created draft in Outlook.com account {AccountId}", accountId);
+        return result;
+    }
+
+    public async Task<DraftWriteResult> CreateResponseDraftAsync(
+        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
+        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        var result = await GraphMailDrafts.CreateResponseAsync(
+            graph, emailId, kind, draft, includeOriginalAttachments, cancellationToken);
+        _logger.LogInformation("Created {Kind} draft in Outlook.com account {AccountId}", kind, accountId);
+        return result;
+    }
+
+    public async Task<DraftWriteResult> UpdateDraftAsync(
+        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        return await GraphMailDrafts.UpdateAsync(graph, draftId, changes, cancellationToken);
+    }
+
+    public async Task DeleteDraftAsync(
+        string accountId, string draftId, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        await GraphMailDrafts.DeleteAsync(graph, draftId, cancellationToken);
+    }
+
+    public async Task<string> SendDraftAsync(
+        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        var id = await GraphMailDrafts.SendAsync(graph, draftId, marker, cancellationToken);
+        _logger.LogInformation("Sent draft from Outlook.com account {AccountId}", accountId);
+        return id;
     }
 
     public async Task DeleteEmailAsync(
@@ -1134,13 +1202,13 @@ public class OutlookComProviderService : IOutlookComProviderService
                 }
             }
 
-            _logger.LogInformation("Search returned {Count} contacts from Outlook.com account {AccountId} for query '{Query}'",
-                result.Count, accountId, query);
+            _logger.LogInformation("Search returned {Count} contacts from Outlook.com account {AccountId} for a query of {QueryLength} chars",
+                result.Count, accountId, query.Length);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error searching contacts from Outlook.com account {AccountId} with query '{Query}'", accountId, query);
+            _logger.LogError(ex, "Error searching contacts from Outlook.com account {AccountId} with a query of {QueryLength} chars", accountId, query.Length);
             throw;
         }
     }

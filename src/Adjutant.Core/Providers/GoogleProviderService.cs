@@ -193,10 +193,13 @@ public class GoogleProviderService : IGoogleProviderService
             }
 
             var result = new List<EmailMessage>();
+            Dictionary<string, string>? draftIds = null;
             foreach (var msg in response.Messages)
             {
                 var fullMessage = await service.Users.Messages.Get("me", msg.Id).ExecuteAsync(cancellationToken);
-                result.Add(ConvertToEmailMessage(fullMessage, accountId));
+                if (IsDraftMessage(fullMessage))
+                    draftIds ??= await GetDraftIdsByMessageIdAsync(service, cancellationToken);
+                result.Add(ConvertToEmailMessage(fullMessage, accountId, draftId: draftIds?.GetValueOrDefault(fullMessage.Id)));
             }
 
             _logger.LogInformation("Retrieved {Count} emails from Google account {AccountId}", result.Count, accountId);
@@ -244,24 +247,27 @@ public class GoogleProviderService : IGoogleProviderService
 
             if (response.Messages == null || response.Messages.Count == 0)
             {
-                _logger.LogInformation("No emails found for search query '{Query}' in Google account {AccountId}", query, accountId);
+                _logger.LogInformation("No emails found for a search query of {QueryLength} chars in Google account {AccountId}", query.Length, accountId);
                 return Enumerable.Empty<EmailMessage>();
             }
 
             var result = new List<EmailMessage>();
+            Dictionary<string, string>? draftIds = null;
             foreach (var msg in response.Messages)
             {
                 var fullMessage = await service.Users.Messages.Get("me", msg.Id).ExecuteAsync(cancellationToken);
-                result.Add(ConvertToEmailMessage(fullMessage, accountId));
+                if (IsDraftMessage(fullMessage))
+                    draftIds ??= await GetDraftIdsByMessageIdAsync(service, cancellationToken);
+                result.Add(ConvertToEmailMessage(fullMessage, accountId, draftId: draftIds?.GetValueOrDefault(fullMessage.Id)));
             }
 
-            _logger.LogInformation("Search returned {Count} emails from Google account {AccountId} for query '{Query}'", 
-                result.Count, accountId, query);
+            _logger.LogInformation("Search returned {Count} emails from Google account {AccountId} for a query of {QueryLength} chars", 
+                result.Count, accountId, query.Length);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error searching emails from Google account {AccountId} with query '{Query}'", accountId, query);
+            _logger.LogError(ex, "Error searching emails from Google account {AccountId} with a query of {QueryLength} chars", accountId, query.Length);
             throw;
         }
     }
@@ -283,7 +289,10 @@ public class GoogleProviderService : IGoogleProviderService
                 return null;
             }
 
-            var result = ConvertToEmailMessage(message, accountId, includeBody: true);
+            var draftId = IsDraftMessage(message)
+                ? (await GetDraftIdsByMessageIdAsync(service, cancellationToken)).GetValueOrDefault(message.Id)
+                : null;
+            var result = ConvertToEmailMessage(message, accountId, includeBody: true, draftId: draftId);
             // Augment with attachment metadata only on detail fetches.
             if (result.HasAttachments && message.Payload != null)
             {
@@ -451,6 +460,7 @@ public class GoogleProviderService : IGoogleProviderService
         IReadOnlyList<OutboundEmailAttachment>? attachments = null,
         string? textBody = null,
         string? htmlBody = null,
+        List<string>? bcc = null,
         CancellationToken cancellationToken = default)
     {
         var credential = await GetCredentialAsync(accountId, cancellationToken);
@@ -473,6 +483,15 @@ public class GoogleProviderService : IGoogleProviderService
                     var trimmed = addr.Trim();
                     if (trimmed.Length > 0)
                         mime.Cc.Add(MailboxAddress.Parse(trimmed));
+                }
+            }
+            if (bcc is { Count: > 0 })
+            {
+                foreach (var addr in bcc)
+                {
+                    var trimmed = addr.Trim();
+                    if (trimmed.Length > 0)
+                        mime.Bcc.Add(MailboxAddress.Parse(trimmed));
                 }
             }
             mime.Subject = subject;
@@ -525,6 +544,247 @@ public class GoogleProviderService : IGoogleProviderService
         }
     }
 
+
+    // ── Drafts ─────────────────────────────────────────────────────────
+
+    private static bool IsDraftMessage(Message message) =>
+        message.LabelIds?.Contains("DRAFT") == true;
+
+    /// <summary>Gmail's draft id for each draft message id. Drafts have their own ids.</summary>
+    private static async Task<Dictionary<string, string>> GetDraftIdsByMessageIdAsync(
+        GmailService service, CancellationToken ct)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? pageToken = null;
+        for (var page = 0; page < 20; page++)
+        {
+            var request = service.Users.Drafts.List("me");
+            request.MaxResults = 500;
+            request.PageToken = pageToken;
+            var response = await request.ExecuteAsync(ct);
+            foreach (var draft in response.Drafts ?? [])
+            {
+                if (draft.Message?.Id is { } messageId && draft.Id is not null)
+                    map[messageId] = draft.Id;
+            }
+            pageToken = response.NextPageToken;
+            if (string.IsNullOrEmpty(pageToken))
+                break;
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// Fetches a draft (with its raw message) by draft id, or by the id of its message so a
+    /// message id from get_emails works too. Throws <see cref="NotADraftException"/> otherwise.
+    /// </summary>
+    private static async Task<Draft> ResolveDraftAsync(GmailService service, string id, CancellationToken ct)
+    {
+        try
+        {
+            var request = service.Users.Drafts.Get("me", id);
+            request.Format = UsersResource.DraftsResource.GetRequest.FormatEnum.Raw;
+            return await request.ExecuteAsync(ct);
+        }
+        catch (Google.GoogleApiException ex) when (ex.HttpStatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.BadRequest)
+        {
+            var map = await GetDraftIdsByMessageIdAsync(service, ct);
+            if (!map.TryGetValue(id, out var draftId))
+                throw new NotADraftException(id);
+
+            var request = service.Users.Drafts.Get("me", draftId);
+            request.Format = UsersResource.DraftsResource.GetRequest.FormatEnum.Raw;
+            return await request.ExecuteAsync(ct);
+        }
+    }
+
+    internal static string EncodeRaw(MimeMessage mime)
+    {
+        using var ms = new MemoryStream();
+        mime.WriteTo(ms);
+        return Convert.ToBase64String(ms.ToArray()).Replace('+', '-').Replace('/', '_').Replace("=", "");
+    }
+
+    internal static MimeMessage DecodeRaw(string raw)
+    {
+        using var ms = new MemoryStream(DecodeBase64UrlBytes(raw));
+        return MimeMessage.Load(ms);
+    }
+
+    internal static string DraftWebLink(string messageId) =>
+        $"https://mail.google.com/mail/u/0/#drafts?compose={Uri.EscapeDataString(messageId)}";
+
+    private static DraftWriteResult DraftResult(Draft draft, bool threaded) => new()
+    {
+        DraftId = draft.Id,
+        EmailId = draft.Message?.Id ?? draft.Id,
+        WebLink = draft.Message?.Id is { } messageId ? DraftWebLink(messageId) : null,
+        Threaded = threaded
+    };
+
+    /// <summary>The label id for <paramref name="name"/>, creating the label if it doesn't exist.</summary>
+    private static async Task<string> EnsureLabelIdAsync(GmailService service, string name, CancellationToken ct)
+    {
+        var labels = await service.Users.Labels.List("me").ExecuteAsync(ct);
+        var existing = labels.Labels?.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (existing?.Id is not null)
+            return existing.Id;
+
+        var created = await service.Users.Labels.Create(new Label
+        {
+            Name = name,
+            LabelListVisibility = "labelShow",
+            MessageListVisibility = "show"
+        }, "me").ExecuteAsync(ct);
+        return created.Id;
+    }
+
+    /// <summary>Labels an agent-made draft. A failure is logged, not thrown: the draft exists.</summary>
+    private async Task ApplyMarkerAsync(GmailService service, string? messageId, string? marker, CancellationToken ct)
+    {
+        if (marker is null || messageId is null)
+            return;
+        try
+        {
+            var labelId = await EnsureLabelIdAsync(service, marker, ct);
+            await service.Users.Messages.Modify(new ModifyMessageRequest { AddLabelIds = [labelId] }, "me", messageId)
+                .ExecuteAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not label draft message {MessageId} with the draft marker", messageId);
+        }
+    }
+
+    public async Task<DraftWriteResult> CreateDraftAsync(
+        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
+    {
+        var credential = await GetCredentialAsync(accountId, cancellationToken);
+        var service = CreateGmailService(credential);
+
+        var mime = DraftMimeBuilder.CreateNew(draft, from: null);
+        var created = await service.Users.Drafts.Create(
+            new Draft { Message = new Message { Raw = EncodeRaw(mime) } }, "me").ExecuteAsync(cancellationToken);
+        await ApplyMarkerAsync(service, created.Message?.Id, draft.Marker, cancellationToken);
+
+        _logger.LogInformation("Created draft in Google account {AccountId}", accountId);
+        return DraftResult(created, threaded: false);
+    }
+
+    public async Task<DraftWriteResult> CreateResponseDraftAsync(
+        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
+        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
+    {
+        var credential = await GetCredentialAsync(accountId, cancellationToken);
+        var service = CreateGmailService(credential);
+
+        var get = service.Users.Messages.Get("me", emailId);
+        get.Format = UsersResource.MessagesResource.GetRequest.FormatEnum.Raw;
+        Message original;
+        try
+        {
+            original = await get.ExecuteAsync(cancellationToken);
+        }
+        catch (Google.GoogleApiException ex) when (ex.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            throw new ProviderOperationException($"Email '{emailId}' was not found.", ex);
+        }
+
+        var originalMime = DecodeRaw(original.Raw);
+        var profile = await service.Users.GetProfile("me").ExecuteAsync(cancellationToken);
+        var mime = DraftMimeBuilder.CreateResponse(
+            originalMime, kind, draft, profile.EmailAddress, includeOriginalAttachments, from: null);
+
+        // Gmail threads a draft by threadId plus matching In-Reply-To/References and subject.
+        var created = await service.Users.Drafts.Create(new Draft
+        {
+            Message = new Message { Raw = EncodeRaw(mime), ThreadId = original.ThreadId }
+        }, "me").ExecuteAsync(cancellationToken);
+        await ApplyMarkerAsync(service, created.Message?.Id, draft.Marker, cancellationToken);
+
+        _logger.LogInformation("Created {Kind} draft in Google account {AccountId}", kind, accountId);
+        return DraftResult(created,
+            threaded: !string.IsNullOrEmpty(original.ThreadId) && !string.IsNullOrEmpty(originalMime.MessageId));
+    }
+
+    public async Task<DraftWriteResult> UpdateDraftAsync(
+        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
+    {
+        var credential = await GetCredentialAsync(accountId, cancellationToken);
+        var service = CreateGmailService(credential);
+
+        var current = await ResolveDraftAsync(service, draftId, cancellationToken);
+        var mime = DecodeRaw(current.Message.Raw);
+        DraftMimeBuilder.ApplyChanges(mime, changes);
+
+        // drafts.update replaces the message (with a new message id), so a marker on the old
+        // message is put back on the new one.
+        string? markerLabelId = null;
+        if (changes.Marker is not null)
+        {
+            var labels = await service.Users.Labels.List("me").ExecuteAsync(cancellationToken);
+            markerLabelId = labels.Labels?.FirstOrDefault(l => string.Equals(l.Name, changes.Marker, StringComparison.OrdinalIgnoreCase))?.Id;
+        }
+        var hadMarker = markerLabelId is not null && current.Message.LabelIds?.Contains(markerLabelId) == true;
+
+        var updated = await service.Users.Drafts.Update(new Draft
+        {
+            Id = current.Id,
+            Message = new Message { Raw = EncodeRaw(mime), ThreadId = current.Message.ThreadId }
+        }, "me", current.Id).ExecuteAsync(cancellationToken);
+        if (hadMarker)
+            await ApplyMarkerAsync(service, updated.Message?.Id, changes.Marker, cancellationToken);
+
+        return DraftResult(updated,
+            threaded: !string.IsNullOrEmpty(current.Message.ThreadId) && !string.IsNullOrEmpty(mime.InReplyTo));
+    }
+
+    public async Task DeleteDraftAsync(
+        string accountId, string draftId, CancellationToken cancellationToken = default)
+    {
+        var credential = await GetCredentialAsync(accountId, cancellationToken);
+        var service = CreateGmailService(credential);
+
+        var current = await ResolveDraftAsync(service, draftId, cancellationToken);
+        await service.Users.Drafts.Delete("me", current.Id).ExecuteAsync(cancellationToken);
+    }
+
+    public async Task<string> SendDraftAsync(
+        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
+    {
+        var credential = await GetCredentialAsync(accountId, cancellationToken);
+        var service = CreateGmailService(credential);
+
+        // Re-read the draft as stored, so edits made by hand are what goes out.
+        var current = await ResolveDraftAsync(service, draftId, cancellationToken);
+        if (!DraftMimeBuilder.HasRecipients(DecodeRaw(current.Message.Raw)))
+            throw new ProviderOperationException(
+                $"Draft '{draftId}' has no recipients. Add them with update_draft before sending.");
+
+        var sent = await service.Users.Drafts.Send(new Draft { Id = current.Id }, "me").ExecuteAsync(cancellationToken);
+
+        // Labels stay on the sent message; the marker is only for finding drafts.
+        if (marker is not null && sent.Id is not null)
+        {
+            try
+            {
+                var labels = await service.Users.Labels.List("me").ExecuteAsync(cancellationToken);
+                var labelId = labels.Labels?.FirstOrDefault(l => string.Equals(l.Name, marker, StringComparison.OrdinalIgnoreCase))?.Id;
+                if (labelId is not null && sent.LabelIds?.Contains(labelId) == true)
+                {
+                    await service.Users.Messages.Modify(new ModifyMessageRequest { RemoveLabelIds = [labelId] }, "me", sent.Id)
+                        .ExecuteAsync(cancellationToken);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not remove the draft marker from sent message {MessageId}", sent.Id);
+            }
+        }
+
+        _logger.LogInformation("Sent draft from Google account {AccountId}", accountId);
+        return sent.Id ?? string.Empty;
+    }
 
     public async Task DeleteEmailAsync(
         string accountId,
@@ -1043,7 +1303,7 @@ public class GoogleProviderService : IGoogleProviderService
             // Note: Google Calendar doesn't support comments like Microsoft Graph, so we just log it
             if (!string.IsNullOrEmpty(comment))
             {
-                _logger.LogInformation("Response comment (not sent to organizer): {Comment}", comment);
+                _logger.LogInformation("Response comment of {CommentLength} chars not sent: Google Calendar has no RSVP comments", comment.Length);
             }
 
             // Update the event with the new response
@@ -1122,7 +1382,7 @@ public class GoogleProviderService : IGoogleProviderService
 
             if (response.Results == null || response.Results.Count == 0)
             {
-                _logger.LogInformation("No contacts found for search query '{Query}' in Google account {AccountId}", query, accountId);
+                _logger.LogInformation("No contacts found for a search query of {QueryLength} chars in Google account {AccountId}", query.Length, accountId);
                 return Enumerable.Empty<Models.Contact>();
             }
 
@@ -1131,13 +1391,13 @@ public class GoogleProviderService : IGoogleProviderService
                 .Select(r => MapGooglePerson(r.Person, accountId))
                 .ToList();
 
-            _logger.LogInformation("Search returned {Count} contacts from Google account {AccountId} for query '{Query}'",
-                result.Count, accountId, query);
+            _logger.LogInformation("Search returned {Count} contacts from Google account {AccountId} for a query of {QueryLength} chars",
+                result.Count, accountId, query.Length);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error searching contacts from Google account {AccountId} with query '{Query}'", accountId, query);
+            _logger.LogError(ex, "Error searching contacts from Google account {AccountId} with a query of {QueryLength} chars", accountId, query.Length);
             throw;
         }
     }
@@ -1467,7 +1727,7 @@ public class GoogleProviderService : IGoogleProviderService
 
     #region Helper Methods
 
-    private EmailMessage ConvertToEmailMessage(Message message, string accountId, bool includeBody = false)
+    private EmailMessage ConvertToEmailMessage(Message message, string accountId, bool includeBody = false, string? draftId = null)
     {
         var headers = message.Payload?.Headers ?? [];
         
@@ -1508,6 +1768,8 @@ public class GoogleProviderService : IGoogleProviderService
             BodyFormat = bodyFormat,
             ReceivedDateTime = receivedDate,
             IsRead = !message.LabelIds?.Contains("UNREAD") ?? true,
+            IsDraft = IsDraftMessage(message),
+            DraftId = IsDraftMessage(message) ? draftId : null,
             HasAttachments = message.Payload?.Parts?.Any(p => !string.IsNullOrEmpty(p.Filename)) ?? false,
             UnsubscribeInfo = Utilities.UnsubscribeHeaderParser.Parse(
                 string.IsNullOrEmpty(listUnsubscribe) ? null : listUnsubscribe,

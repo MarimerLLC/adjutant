@@ -52,8 +52,8 @@ public sealed partial class GetContextualEmailSummaryTool(
         [Description("Maximum number of sample emails to include per topic cluster (default 5)")] int maxSamplesPerCluster = 5)
     {
         logger.LogInformation(
-            "Getting contextual email summary: topics={Topics}, countPerAccount={Count}, unreadOnly={UnreadOnly}",
-            topics, countPerAccount, unreadOnly);
+            "Getting contextual email summary: topicsLength={TopicsLength}, countPerAccount={Count}, unreadOnly={UnreadOnly}",
+            topics?.Length ?? 0, countPerAccount, unreadOnly);
 
         var noAccountsWarnings = new List<object>();
         var accounts = ToolGuard.GetFanOutAccounts(accountRegistry, noAccountsWarnings);

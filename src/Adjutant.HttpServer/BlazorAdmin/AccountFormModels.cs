@@ -28,6 +28,7 @@ public abstract class AccountFormBase
     // Per-capability grants. All default to true so an unmodified form keeps the historical
     // "account can do everything its provider supports" behaviour.
     public bool EmailRead { get; set; } = true;
+    public bool EmailDraft { get; set; } = true;
     public bool EmailSend { get; set; } = true;
     public bool CalendarRead { get; set; } = true;
     public bool CalendarWrite { get; set; } = true;
@@ -44,6 +45,7 @@ public abstract class AccountFormBase
     public AccountPermissions ToPermissions() => new()
     {
         EmailRead = EmailRead,
+        EmailDraft = EmailDraft,
         EmailSend = EmailSend,
         CalendarRead = CalendarRead,
         CalendarWrite = CalendarWrite,
@@ -54,6 +56,7 @@ public abstract class AccountFormBase
     public void LoadPermissions(AccountPermissions permissions)
     {
         EmailRead = permissions.EmailRead;
+        EmailDraft = permissions.EmailDraft;
         EmailSend = permissions.EmailSend;
         CalendarRead = permissions.CalendarRead;
         CalendarWrite = permissions.CalendarWrite;
@@ -122,6 +125,9 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
     public string SentFolder { get; set; } = ImapProviderService.DefaultSent;
     public string TrashFolder { get; set; } = ImapProviderService.DefaultTrash;
     public string JunkFolder { get; set; } = ImapProviderService.DefaultJunk;
+
+    /// <summary>Optional Drafts folder for the draft tools; empty uses the server's SPECIAL-USE \Drafts folder.</summary>
+    public string DraftsFolder { get; set; } = "";
 
     // On-premises Exchange (EWS). Username and Password are shared with IMAP/DAV.
     public string EwsUrl { get; set; } = "";
@@ -237,7 +243,7 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
             ["sentFolder"] = SentFolder,
             ["trashFolder"] = TrashFolder,
             ["junkFolder"] = JunkFolder
-        };
+        }.WithOptional("draftsFolder", DraftsFolder);
     }
 
     private Dictionary<string, string> BuildJsonProviderConfig()
@@ -340,6 +346,9 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
     public string TrashFolder { get; set; } = ImapProviderService.DefaultTrash;
     public string JunkFolder { get; set; } = ImapProviderService.DefaultJunk;
 
+    /// <summary>Optional Drafts folder for the draft tools; empty uses the server's SPECIAL-USE \Drafts folder.</summary>
+    public string DraftsFolder { get; set; } = "";
+
     // On-premises Exchange (EWS). Username and Password are shared with IMAP/DAV.
     public string EwsUrl { get; set; } = "";
 
@@ -440,6 +449,7 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
                 if (string.IsNullOrEmpty(model.TrashFolder)) model.TrashFolder = ImapProviderService.DefaultTrash;
                 model.JunkFolder = GetConfigValue(config, "junkFolder");
                 if (string.IsNullOrEmpty(model.JunkFolder)) model.JunkFolder = ImapProviderService.DefaultJunk;
+                model.DraftsFolder = GetConfigValue(config, "draftsFolder");
                 break;
             case "dav" or "caldav" or "carddav":
                 // Load what the provider uses: preset defaults fill any URL the account leaves out.
@@ -578,7 +588,7 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
             ["sentFolder"] = SentFolder,
             ["trashFolder"] = TrashFolder,
             ["junkFolder"] = JunkFolder
-        };
+        }.WithOptional("draftsFolder", DraftsFolder);
     }
 
     private Dictionary<string, string> BuildJsonProviderConfig()
@@ -619,5 +629,16 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
     {
         var match = config.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
         return match.Value ?? "";
+    }
+}
+
+internal static class ProviderConfigExtensions
+{
+    /// <summary>Adds <paramref name="key"/> only when <paramref name="value"/> is set, so an empty optional field writes nothing.</summary>
+    public static Dictionary<string, string> WithOptional(this Dictionary<string, string> config, string key, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            config[key] = value.Trim();
+        return config;
     }
 }

@@ -99,6 +99,7 @@ the configuration system, and so are named exactly as written: `ADJUTANT_CONFIG`
         "Domains": ["company.com"],
         "Permissions": {
           "emailRead": true,
+          "emailDraft": false,
           "emailSend": false,
           "calendarRead": true,
           "calendarWrite": true,
@@ -218,6 +219,7 @@ blocks, so one can be read-only while the other has full access.
 ```json
 "Permissions": {
   "emailRead": true,
+  "emailDraft": false,
   "emailSend": false,
   "calendarRead": false,
   "calendarWrite": false,
@@ -229,7 +231,8 @@ blocks, so one can be read-only while the other has full access.
 | Flag | Grants |
 |---|---|
 | `emailRead` | Read and manage mail: get, search, details, attachments, delete, move, mark read |
-| `emailSend` | Send mail, including mailto unsubscribes |
+| `emailDraft` | Create, update, and delete drafts for a person to review (sending a draft needs `emailSend`) |
+| `emailSend` | Send mail, including mailto unsubscribes and `send_draft` |
 | `calendarRead` | List calendars and read events |
 | `calendarWrite` | Create, update, delete, and respond to events |
 | `contactsRead` | Read and search contacts |
@@ -244,6 +247,10 @@ Notes:
   is still denied. `list_accounts` reports the *effective* result.
 - **Mailbox management sits under `emailRead`**, not `emailSend`. `emailSend` is strictly about
   putting new mail into the world on the account's behalf.
+- **Drafting is its own grant.** `emailDraft` writes drafts that reach no one until a person sends
+  them. To have an assistant prepare mail for review but never send it, set `emailDraft: true` and
+  `emailSend: false`. Because every flag defaults to granted, a read-only block must now also set
+  `emailDraft: false`.
 - Both `PascalCase` and `camelCase` flag names are accepted on read; the CLI and admin UI write
   `camelCase`.
 
@@ -252,6 +259,7 @@ To grant an account read-only access to email and nothing else:
 ```json
 "Permissions": {
   "emailRead": true,
+  "emailDraft": false,
   "emailSend": false,
   "calendarRead": false,
   "calendarWrite": false,
@@ -374,6 +382,11 @@ account's effective permissions.
 | `sentFolder`   | `[Gmail]/Sent Mail`  |
 | `trashFolder`  | `[Gmail]/Trash`      |
 | `junkFolder`   | `[Gmail]/Spam`       |
+| `draftsFolder` | none: the server's SPECIAL-USE `\Drafts` folder |
+
+`draftsFolder` names the folder the draft tools write to. Without it, the server must advertise a
+SPECIAL-USE `\Drafts` folder; if it doesn't, the draft tools fail with an error naming this setting
+rather than guessing a folder.
 
 **Password storage**: `password` is encrypted at rest via ASP.NET DataProtection — values written by the admin UI or CLI are stored with an `ENC:` prefix and the keystore lives under the data directory (see `docs/security.md`). Plaintext values without the prefix are still readable, so manually-edited entries continue to work.
 
@@ -980,6 +993,29 @@ once.
 Sign-in is limited to 10 requests per minute per client address and the MCP endpoint to 240 per
 minute per key. Neither is configurable today. See
 [Security](security.md#rate-limiting).
+
+### Draft Marker
+
+Drafts that an assistant creates (`create_draft`, `create_response_draft`) are tagged so a person
+can see them together: a category on Microsoft 365, Outlook.com and Exchange, a label on Gmail, and
+a keyword (`$` plus the name) on IMAP. The marker is never written as a header, because headers
+travel with the sent mail.
+
+```json
+{
+  "Adjutant": {
+    "Drafts": {
+      "MarkerName": "Adjutant"
+    }
+  }
+}
+```
+
+```bash
+export ADJUTANT_Adjutant__Drafts__MarkerName="Assistant"
+```
+
+The default is `Adjutant`. An empty value turns the marker off.
 
 ### Private Network Hosts
 

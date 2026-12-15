@@ -309,11 +309,25 @@ else
         return provider switch
         {
             "microsoft365" or "m365" or "outlook" or "outlook.com" or "hotmail"
-                => File.Exists(ConfigurationPaths.GetMsalCachePath(account.Id)),
+                => HasMsalTokenCache(account.Id),
             "google" or "gmail" or "google workspace"
                 => File.Exists(GetGoogleTokenFilePath(account.Id)),
             _ => false
         };
+    }
+
+    // Checks the cache file and the platform store (the Keychain on macOS). An account ID that
+    // is not a valid file name, or an unreadable store, must not break the page.
+    private static bool HasMsalTokenCache(string accountId)
+    {
+        try
+        {
+            return ConfigurationPaths.HasMsalTokenCache(accountId);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static string GetGoogleTokenFilePath(string accountId)
