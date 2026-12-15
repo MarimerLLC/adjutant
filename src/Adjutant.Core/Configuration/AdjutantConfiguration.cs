@@ -42,6 +42,29 @@ public class AdjutantConfiguration
     /// Settings for the outbound connections to account servers.
     /// </summary>
     public NetworkConfiguration Network { get; set; } = new();
+
+    /// <summary>
+    /// Settings for the drafts that agents create.
+    /// </summary>
+    public DraftsConfiguration Drafts { get; set; } = new();
+}
+
+/// <summary>
+/// Settings for agent-created drafts.
+/// </summary>
+public class DraftsConfiguration
+{
+    /// <summary>The marker name used when none is configured.</summary>
+    public const string DefaultMarkerName = "Adjutant";
+
+    /// <summary>
+    /// The name of the marker put on every draft an agent creates, so the person can find them
+    /// all in one place: a category on Microsoft 365, Outlook.com and Exchange, a label on Gmail,
+    /// and a keyword on IMAP (with a <c>$</c> prefix). Empty turns the marker off. The marker is
+    /// never written as a header, because headers travel with the sent mail. The
+    /// environment-variable form is ADJUTANT_Adjutant__Drafts__MarkerName.
+    /// </summary>
+    public string? MarkerName { get; set; } = DefaultMarkerName;
 }
 
 /// <summary>

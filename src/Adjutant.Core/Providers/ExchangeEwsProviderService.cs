@@ -211,7 +211,7 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
                 new XElement(T + "BodyType", "HTML"),
                 new XElement(T + "AdditionalProperties",
                     Field("item:Body"), Field("message:IsRead"), Field("item:HasAttachments"),
-                    Field("item:Attachments"), Field("message:ToRecipients"), Field("message:CcRecipients"))),
+                    Field("item:Attachments"), Field("message:ToRecipients"), Field("message:CcRecipients"), Field("item:IsDraft"))),
             new XElement(M + "ItemIds", new XElement(T + "ItemId", new XAttribute("Id", itemId))));
 
         var doc = await SendAsync(accountId, operation, cancellationToken);
@@ -233,7 +233,7 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
     public async Task<string> SendEmailAsync(
         string accountId, string to, string subject, string body, string bodyFormat = "html",
         List<string>? cc = null, IReadOnlyList<OutboundEmailAttachment>? attachments = null,
-        string? textBody = null, string? htmlBody = null, CancellationToken cancellationToken = default)
+        string? textBody = null, string? htmlBody = null, List<string>? bcc = null, CancellationToken cancellationToken = default)
     {
         if (attachments is { Count: > 0 })
             throw new NotSupportedException("EWS outbound attachments are not enabled in this build.");
@@ -249,6 +249,8 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
             new XElement(T + "ToRecipients", SplitEmails(to)));
         if (cc is { Count: > 0 })
             message.Add(new XElement(T + "CcRecipients", SplitEmails(string.Join(";", cc))));
+        if (bcc is { Count: > 0 })
+            message.Add(new XElement(T + "BccRecipients", SplitEmails(string.Join(";", bcc))));
 
         var operation = new XElement(M + "CreateItem", new XAttribute("MessageDisposition", "SendAndSaveCopy"),
             new XElement(M + "SavedItemFolderId", new XElement(T + "DistinguishedFolderId", new XAttribute("Id", "sentitems"))),
@@ -296,6 +298,233 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
         var movedId = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "ItemId")?.Attribute("Id")?.Value;
         return string.IsNullOrEmpty(movedId) ? null : FormatEmailId(destinationFolder, movedId);
     }
+
+    #endregion
+
+    #region Drafts
+
+    private const string DraftsFolder = "drafts";
+
+    private static NotSupportedException NoDraftAttachments() =>
+        new("Exchange (EWS) accounts do not support attachments in this build.");
+
+    public async Task<DraftWriteResult> CreateDraftAsync(
+        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
+    {
+        if (draft.Attachments is { Count: > 0 })
+            throw NoDraftAttachments();
+
+        var message = new XElement(T + "Message",
+            new XElement(T + "Subject", draft.Subject ?? string.Empty),
+            new XElement(T + "Body", new XAttribute("BodyType", draft.IsHtml ? "HTML" : "Text"), draft.EffectiveBody ?? string.Empty),
+            Categories(draft.Marker),
+            Recipients("ToRecipients", draft.To),
+            Recipients("CcRecipients", draft.Cc),
+            Recipients("BccRecipients", draft.Bcc));
+
+        var operation = new XElement(M + "CreateItem", new XAttribute("MessageDisposition", "SaveOnly"),
+            new XElement(M + "SavedItemFolderId", FolderId(DraftsFolder)),
+            new XElement(M + "Items", message));
+        var doc = await SendAsync(accountId, operation, cancellationToken);
+        var itemId = CreatedItemId(doc);
+        return await DraftResultAsync(accountId, itemId, threaded: false);
+    }
+
+    public async Task<DraftWriteResult> CreateResponseDraftAsync(
+        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
+        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
+    {
+        if (draft.Attachments is { Count: > 0 })
+            throw NoDraftAttachments();
+
+        var (_, originalId) = ParseEmailId(emailId);
+        var changeKey = await GetChangeKeyAsync(accountId, originalId, cancellationToken);
+        var reference = new XElement(T + "ReferenceItemId", new XAttribute("Id", originalId));
+        if (!string.IsNullOrEmpty(changeKey)) reference.SetAttributeValue("ChangeKey", changeKey);
+
+        var response = new XElement(T + (kind switch
+            {
+                DraftResponseKind.Reply => "ReplyToItem",
+                DraftResponseKind.ReplyAll => "ReplyAllToItem",
+                _ => "ForwardItem"
+            }),
+            // A forward has no recipients of its own; for replies, extra ones are added below.
+            kind == DraftResponseKind.Forward ? Recipients("ToRecipients", draft.To) : null,
+            reference,
+            new XElement(T + "NewBodyContent", new XAttribute("BodyType", draft.IsHtml ? "HTML" : "Text"), draft.Body ?? string.Empty));
+
+        var operation = new XElement(M + "CreateItem", new XAttribute("MessageDisposition", "SaveOnly"),
+            new XElement(M + "SavedItemFolderId", FolderId(DraftsFolder)),
+            new XElement(M + "Items", response));
+        var doc = await SendAsync(accountId, operation, cancellationToken);
+        var itemId = CreatedItemId(doc);
+
+        var updates = new List<XElement>();
+        if (kind != DraftResponseKind.Forward && draft.To is { Count: > 0 })
+            updates.Add(MessageField("AppendToItemField", "message:ToRecipients", Recipients("ToRecipients", draft.To)!));
+        if (draft.Cc is { Count: > 0 })
+            updates.Add(MessageField("AppendToItemField", "message:CcRecipients", Recipients("CcRecipients", draft.Cc)!));
+        if (draft.Bcc is { Count: > 0 })
+            updates.Add(MessageField("SetItemField", "message:BccRecipients", Recipients("BccRecipients", draft.Bcc)!));
+        if (draft.Marker is not null)
+            updates.Add(MessageField("SetItemField", "item:Categories", Categories(draft.Marker)!));
+        await UpdateItemAsync(accountId, itemId, updates, cancellationToken);
+
+        if (kind == DraftResponseKind.Forward && !includeOriginalAttachments)
+            await DeleteAttachmentsAsync(accountId, itemId, cancellationToken);
+
+        return await DraftResultAsync(accountId, itemId, threaded: true);
+    }
+
+    public async Task<DraftWriteResult> UpdateDraftAsync(
+        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
+    {
+        if (changes.Attachments is not null)
+            throw NoDraftAttachments();
+
+        var (_, itemId) = ParseEmailId(draftId);
+        await RequireDraftAsync(accountId, draftId, itemId, cancellationToken);
+
+        var updates = new List<XElement>();
+        if (changes.Subject is not null)
+            updates.Add(MessageField("SetItemField", "item:Subject", new XElement(T + "Subject", changes.Subject)));
+        if (changes.Body is not null)
+            updates.Add(MessageField("SetItemField", "item:Body",
+                new XElement(T + "Body", new XAttribute("BodyType", changes.IsHtml ? "HTML" : "Text"), changes.Body)));
+        AddRecipientUpdate(updates, "ToRecipients", changes.To);
+        AddRecipientUpdate(updates, "CcRecipients", changes.Cc);
+        AddRecipientUpdate(updates, "BccRecipients", changes.Bcc);
+        await UpdateItemAsync(accountId, itemId, updates, cancellationToken);
+
+        return await DraftResultAsync(accountId, itemId, threaded: false);
+    }
+
+    public async Task DeleteDraftAsync(string accountId, string draftId, CancellationToken cancellationToken = default)
+    {
+        var (_, itemId) = ParseEmailId(draftId);
+        await RequireDraftAsync(accountId, draftId, itemId, cancellationToken);
+        await SendAsync(accountId, new XElement(M + "DeleteItem",
+            new XAttribute("DeleteType", "MoveToDeletedItems"),
+            new XElement(M + "ItemIds", new XElement(T + "ItemId", new XAttribute("Id", itemId)))), cancellationToken);
+    }
+
+    public async Task<string> SendDraftAsync(
+        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
+    {
+        var (_, itemId) = ParseEmailId(draftId);
+        // Re-read the draft as stored, so edits made by hand are what goes out.
+        var item = await RequireDraftAsync(accountId, draftId, itemId, cancellationToken);
+        if (Recipients(item, "ToRecipients").Count + Recipients(item, "CcRecipients").Count + Recipients(item, "BccRecipients").Count == 0)
+            throw new ProviderOperationException(
+                $"Draft '{draftId}' has no recipients. Add them with update_draft before sending.");
+
+        // Categories stay on the sent copy; the marker is only for finding drafts.
+        var categories = item.Elements().FirstOrDefault(e => e.Name.LocalName == "Categories")?
+            .Elements().Select(e => e.Value).ToList() ?? [];
+        if (marker is not null && categories.Contains(marker, StringComparer.OrdinalIgnoreCase))
+        {
+            var kept = categories.Where(c => !string.Equals(c, marker, StringComparison.OrdinalIgnoreCase)).ToList();
+            await UpdateItemAsync(accountId, itemId,
+            [
+                kept.Count == 0
+                    ? new XElement(T + "DeleteItemField", Field("item:Categories"))
+                    : MessageField("SetItemField", "item:Categories", new XElement(T + "Categories", kept.Select(c => new XElement(T + "String", c))))
+            ], cancellationToken);
+        }
+
+        var changeKey = await GetChangeKeyAsync(accountId, itemId, cancellationToken);
+        var id = new XElement(T + "ItemId", new XAttribute("Id", itemId));
+        if (!string.IsNullOrEmpty(changeKey)) id.SetAttributeValue("ChangeKey", changeKey);
+        await SendAsync(accountId, new XElement(M + "SendItem", new XAttribute("SaveItemToFolder", "true"),
+            new XElement(M + "ItemIds", id),
+            new XElement(M + "SavedItemFolderId", FolderId("sentitems"))), cancellationToken);
+
+        // SendItem returns no id for the sent copy.
+        return $"ews-sent:{Guid.NewGuid():N}";
+    }
+
+    private async Task<XElement> RequireDraftAsync(string accountId, string draftId, string itemId, CancellationToken ct)
+    {
+        var operation = new XElement(M + "GetItem",
+            new XElement(M + "ItemShape",
+                new XElement(T + "BaseShape", "IdOnly"),
+                new XElement(T + "AdditionalProperties",
+                    Field("item:IsDraft"), Field("item:Categories"),
+                    Field("message:ToRecipients"), Field("message:CcRecipients"), Field("message:BccRecipients"))),
+            new XElement(M + "ItemIds", new XElement(T + "ItemId", new XAttribute("Id", itemId))));
+        var doc = await SendAsync(accountId, operation, ct);
+        var item = MailItems(doc).FirstOrDefault()
+            ?? throw new NotADraftException(draftId);
+        if (!string.Equals(Child(item, "IsDraft"), "true", StringComparison.OrdinalIgnoreCase))
+            throw new NotADraftException(draftId);
+        return item;
+    }
+
+    private async Task UpdateItemAsync(string accountId, string itemId, List<XElement> updates, CancellationToken ct)
+    {
+        if (updates.Count == 0)
+            return;
+        var changeKey = await GetChangeKeyAsync(accountId, itemId, ct);
+        var id = new XElement(T + "ItemId", new XAttribute("Id", itemId));
+        if (!string.IsNullOrEmpty(changeKey)) id.SetAttributeValue("ChangeKey", changeKey);
+        await SendAsync(accountId, new XElement(M + "UpdateItem",
+            new XAttribute("MessageDisposition", "SaveOnly"),
+            new XAttribute("ConflictResolution", "AlwaysOverwrite"),
+            new XElement(M + "ItemChanges", new XElement(T + "ItemChange", id, new XElement(T + "Updates", updates)))), ct);
+    }
+
+    private async Task DeleteAttachmentsAsync(string accountId, string itemId, CancellationToken ct)
+    {
+        var doc = await SendAsync(accountId, new XElement(M + "GetItem",
+            new XElement(M + "ItemShape", new XElement(T + "BaseShape", "IdOnly"),
+                new XElement(T + "AdditionalProperties", Field("item:Attachments"))),
+            new XElement(M + "ItemIds", new XElement(T + "ItemId", new XAttribute("Id", itemId)))), ct);
+        var ids = doc.Descendants().Where(e => e.Name.LocalName == "AttachmentId")
+            .Select(e => e.Attribute("Id")?.Value).OfType<string>().ToList();
+        if (ids.Count == 0)
+            return;
+        await SendAsync(accountId, new XElement(M + "DeleteAttachment",
+            new XElement(M + "AttachmentIds", ids.Select(a => new XElement(T + "AttachmentId", new XAttribute("Id", a))))), ct);
+    }
+
+    private async Task<DraftWriteResult> DraftResultAsync(string accountId, string itemId, bool threaded)
+    {
+        var cfg = await ResolveConfigAsync(accountId);
+        var id = FormatEmailId(DraftsFolder, itemId);
+        return new DraftWriteResult { DraftId = id, EmailId = id, WebLink = OwaLink(cfg.Url, itemId), Threaded = threaded };
+    }
+
+    /// <summary>An Outlook on the web link to the item, on the EWS endpoint's host.</summary>
+    internal static string? OwaLink(string ewsUrl, string itemId) =>
+        Uri.TryCreate(ewsUrl, UriKind.Absolute, out var uri)
+            ? $"https://{uri.Authority}/owa/?ItemID={Uri.EscapeDataString(itemId)}&exvsurl=1&viewmodel=ReadMessageItem"
+            : null;
+
+    private static string CreatedItemId(XDocument doc) =>
+        doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "ItemId")?.Attribute("Id")?.Value
+        ?? throw new ProviderOperationException("Exchange saved the draft but did not return its id. Find it with get_emails(folder: \"drafts\").");
+
+    private static XElement MessageField(string kind, string fieldUri, XElement property) =>
+        new(T + kind, Field(fieldUri), new XElement(T + "Message", property));
+
+    private static void AddRecipientUpdate(List<XElement> updates, string name, List<string>? addresses)
+    {
+        if (addresses is null)
+            return;
+        var element = Recipients(name, addresses);
+        updates.Add(element is null
+            ? new XElement(T + "DeleteItemField", Field("message:" + name))
+            : MessageField("SetItemField", "message:" + name, element));
+    }
+
+    private static XElement? Recipients(string name, List<string>? addresses)
+    {
+        var mailboxes = SplitEmails(string.Join(";", addresses ?? [])).ToList();
+        return mailboxes.Count == 0 ? null : new XElement(T + name, mailboxes);
+    }
+
+    private static XElement? Categories(string? marker) =>
+        marker is null ? null : new XElement(T + "Categories", new XElement(T + "String", marker));
 
     #endregion
 
@@ -630,7 +859,7 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
     #region Helpers
 
     private static XElement EmailSummaryShape() => new(M + "ItemShape", new XElement(T + "BaseShape", "IdOnly"),
-        new XElement(T + "AdditionalProperties", Field("item:Subject"), Field("item:DateTimeReceived"), Field("message:From"), Field("message:IsRead"), Field("item:HasAttachments")));
+        new XElement(T + "AdditionalProperties", Field("item:Subject"), Field("item:DateTimeReceived"), Field("message:From"), Field("message:IsRead"), Field("item:HasAttachments"), Field("item:IsDraft")));
 
     /// <summary>
     /// EWS returns meeting invitations, responses and cancellations as their own item types, not
@@ -691,7 +920,9 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
             ReceivedDateTime = received,
             IsRead = string.Equals(Child(item, "IsRead"), "true", StringComparison.OrdinalIgnoreCase),
             HasAttachments = string.Equals(Child(item, "HasAttachments"), "true", StringComparison.OrdinalIgnoreCase),
-            Attachments = attachments
+            Attachments = attachments,
+            IsDraft = string.Equals(Child(item, "IsDraft"), "true", StringComparison.OrdinalIgnoreCase),
+            DraftId = string.Equals(Child(item, "IsDraft"), "true", StringComparison.OrdinalIgnoreCase) ? FormatEmailId(folder, rawId) : null
         };
     }
 

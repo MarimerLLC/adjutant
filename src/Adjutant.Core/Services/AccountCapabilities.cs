@@ -85,15 +85,16 @@ public static class AccountCapabilities
         var capabilities = new List<AccountCapability>();
 
         AddIfGranted(Calendar, AccountPermission.CalendarRead, AccountPermission.CalendarWrite);
-        AddIfGranted(Email, AccountPermission.EmailRead, AccountPermission.EmailSend);
+        // Drafting writes to the mailbox, so an account that may draft but not send is not read-only.
+        AddIfGranted(Email, AccountPermission.EmailRead, AccountPermission.EmailSend, AccountPermission.EmailDraft);
         AddIfGranted(Contacts, AccountPermission.ContactsRead, AccountPermission.ContactsWrite);
 
         return capabilities;
 
-        void AddIfGranted(string name, AccountPermission read, AccountPermission write)
+        void AddIfGranted(string name, AccountPermission read, params AccountPermission[] writes)
         {
             var canRead = IsAllowed(account, read);
-            var canWrite = IsAllowed(account, write);
+            var canWrite = writes.Any(w => IsAllowed(account, w));
             if (canRead || canWrite)
                 capabilities.Add(new AccountCapability(name, !canWrite));
         }
@@ -128,6 +129,7 @@ public static class AccountCapabilities
     public static AccountPermissions GetEffectivePermissions(AccountInfo account) => new()
     {
         EmailRead = IsAllowed(account, AccountPermission.EmailRead),
+        EmailDraft = IsAllowed(account, AccountPermission.EmailDraft),
         EmailSend = IsAllowed(account, AccountPermission.EmailSend),
         CalendarRead = IsAllowed(account, AccountPermission.CalendarRead),
         CalendarWrite = IsAllowed(account, AccountPermission.CalendarWrite),
@@ -149,6 +151,7 @@ public static class AccountCapabilities
     private static (string Capability, bool IsWrite) Describe(AccountPermission permission) => permission switch
     {
         AccountPermission.EmailRead => (Email, false),
+        AccountPermission.EmailDraft => (Email, true),
         AccountPermission.EmailSend => (Email, true),
         AccountPermission.CalendarRead => (Calendar, false),
         AccountPermission.CalendarWrite => (Calendar, true),

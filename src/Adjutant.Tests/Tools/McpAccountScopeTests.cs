@@ -76,7 +76,7 @@ public class McpAccountScopeTests
         provider.Setups.SendEmailAsync(
                 "allowed", "recipient@example.com", "Subject", "", "html",
                 Arg.Any<List<string>?>(), Arg.Any<IReadOnlyList<OutboundEmailAttachment>?>(),
-                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<List<string>?>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult("message"));
         var factory = new IProviderServiceFactoryCreateExpectations();
         factory.Setups.GetProvider("microsoft365").ReturnValue(provider.Instance()).ExpectedCallCount(2);

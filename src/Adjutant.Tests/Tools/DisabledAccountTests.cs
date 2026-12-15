@@ -101,7 +101,7 @@ public class DisabledAccountTests
         provExp.Setups.SendEmailAsync(
             "acc-on", "someone@off.example", "Subject", "Body", Arg.Any<string>(),
             Arg.Any<List<string>?>(), Arg.Any<IReadOnlyList<OutboundEmailAttachment>?>(),
-            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<List<string>?>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult("msg-1"));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();

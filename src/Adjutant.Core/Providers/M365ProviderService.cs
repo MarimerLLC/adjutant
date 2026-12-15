@@ -103,7 +103,7 @@ public class M365ProviderService : IM365ProviderService
             {
                 config.QueryParameters.Top = count;
                 config.QueryParameters.Orderby = ["receivedDateTime desc"];
-                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview"];
+                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview", "isDraft"];
                 
                 if (unreadOnly)
                 {
@@ -129,7 +129,9 @@ public class M365ProviderService : IM365ProviderService
                         BodyFormat = "text",
                         ReceivedDateTime = message.ReceivedDateTime?.UtcDateTime ?? DateTime.MinValue,
                         IsRead = message.IsRead ?? false,
-                        HasAttachments = message.HasAttachments ?? false
+                        HasAttachments = message.HasAttachments ?? false,
+                        IsDraft = message.IsDraft ?? false,
+                        DraftId = message.IsDraft == true ? message.Id : null
                     });
                 }
             }
@@ -174,7 +176,7 @@ public class M365ProviderService : IM365ProviderService
             // $orderby is not supported with $search — sort client-side instead. Request more
             // results when dates are filtered client-side.
             var top = (fromDate.HasValue || toDate.HasValue) ? count * 3 : count;
-            string[] select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview"];
+            string[] select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview", "isDraft"];
             var search = GraphSearchQueryBuilder.Build(searchQuery);
 
             // Without a folder, search the whole mailbox. Mailbox-wide $search doesn't return
@@ -219,7 +221,9 @@ public class M365ProviderService : IM365ProviderService
                         BodyFormat = "text",
                         ReceivedDateTime = receivedDate,
                         IsRead = message.IsRead ?? false,
-                        HasAttachments = message.HasAttachments ?? false
+                        HasAttachments = message.HasAttachments ?? false,
+                        IsDraft = message.IsDraft ?? false,
+                        DraftId = message.IsDraft == true ? message.Id : null
                     });
                     
                     // Stop once we have enough results
@@ -253,7 +257,7 @@ public class M365ProviderService : IM365ProviderService
 
             var message = await graphClient.Me.Messages[emailId].GetAsync(config =>
             {
-                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "body", "internetMessageHeaders"];
+                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "body", "internetMessageHeaders", "isDraft"];
             }, cancellationToken);
 
             if (message == null)
@@ -295,6 +299,8 @@ public class M365ProviderService : IM365ProviderService
                 ReceivedDateTime = message.ReceivedDateTime?.UtcDateTime ?? DateTime.MinValue,
                 IsRead = message.IsRead ?? false,
                 HasAttachments = message.HasAttachments ?? false,
+                IsDraft = message.IsDraft ?? false,
+                DraftId = message.IsDraft == true ? message.Id : null,
                 Attachments = attachments,
                 UnsubscribeInfo = Utilities.UnsubscribeHeaderParser.Parse(listUnsubscribe, listUnsubscribePost)
             };
@@ -395,6 +401,7 @@ public class M365ProviderService : IM365ProviderService
         IReadOnlyList<OutboundEmailAttachment>? attachments = null,
         string? textBody = null,
         string? htmlBody = null,
+        List<string>? bcc = null,
         CancellationToken cancellationToken = default)
     {
         var token = await GetAccessTokenAsync(accountId, cancellationToken);
@@ -447,6 +454,19 @@ public class M365ProviderService : IM365ProviderService
                     .ToList();
             }
 
+            if (bcc is { Count: > 0 })
+            {
+                message.BccRecipients = bcc
+                    .Select(email => new Recipient
+                    {
+                        EmailAddress = new Microsoft.Graph.Models.EmailAddress
+                        {
+                            Address = email.Trim()
+                        }
+                    })
+                    .ToList();
+            }
+
             if (attachments is { Count: > 0 })
             {
                 message.Attachments = GraphAttachmentBuilder.Build(attachments);
@@ -468,6 +488,54 @@ public class M365ProviderService : IM365ProviderService
             _logger.LogError(ex, "Error sending email from M365 account {AccountId}", accountId);
             throw;
         }
+    }
+
+    // ── Drafts ─────────────────────────────────────────────────────────
+
+    private async Task<GraphServiceClient> CreateGraphClientAsync(string accountId, CancellationToken cancellationToken) =>
+        new(new BearerTokenAuthenticationProvider(await GetAccessTokenAsync(accountId, cancellationToken)));
+
+    public async Task<DraftWriteResult> CreateDraftAsync(
+        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        var result = await GraphMailDrafts.CreateAsync(graph, draft, cancellationToken);
+        _logger.LogInformation("Created draft in M365 account {AccountId}", accountId);
+        return result;
+    }
+
+    public async Task<DraftWriteResult> CreateResponseDraftAsync(
+        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
+        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        var result = await GraphMailDrafts.CreateResponseAsync(
+            graph, emailId, kind, draft, includeOriginalAttachments, cancellationToken);
+        _logger.LogInformation("Created {Kind} draft in M365 account {AccountId}", kind, accountId);
+        return result;
+    }
+
+    public async Task<DraftWriteResult> UpdateDraftAsync(
+        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        return await GraphMailDrafts.UpdateAsync(graph, draftId, changes, cancellationToken);
+    }
+
+    public async Task DeleteDraftAsync(
+        string accountId, string draftId, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        await GraphMailDrafts.DeleteAsync(graph, draftId, cancellationToken);
+    }
+
+    public async Task<string> SendDraftAsync(
+        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
+    {
+        var graph = await CreateGraphClientAsync(accountId, cancellationToken);
+        var id = await GraphMailDrafts.SendAsync(graph, draftId, marker, cancellationToken);
+        _logger.LogInformation("Sent draft from M365 account {AccountId}", accountId);
+        return id;
     }
 
     public async Task DeleteEmailAsync(

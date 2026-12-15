@@ -17,7 +17,7 @@ public sealed class ListAccountsTool(
     [FromKeyedServices(McpAccountRegistry.ServiceKey)] IAccountRegistry accountRegistry,
     ILogger<ListAccountsTool> logger)
 {
-    [McpServerTool, Description("List the enabled accounts with their capabilities and permissions. Disabled accounts are left out unless includeDisabled is true; they are never queried by tools that fan out over all accounts. Returns accountId, provider, displayName, domains, enabled, capabilities (calendar, email, contacts), and permissions (emailRead, emailSend, calendarRead, calendarWrite, contactsRead, contactsWrite) for each. Permissions are what the account actually allows — a false value means every tool needing it will be refused for that account, so pick an account whose permissions cover the operation. Use the accountId values when calling other tools to scope operations to a specific account.")]
+    [McpServerTool, Description("List the enabled accounts with their capabilities and permissions. Disabled accounts are left out unless includeDisabled is true; they are never queried by tools that fan out over all accounts. Returns accountId, provider, displayName, domains, enabled, capabilities (calendar, email, contacts), and permissions (emailRead, emailDraft, emailSend, calendarRead, calendarWrite, contactsRead, contactsWrite) for each. Permissions are what the account actually allows — a false value means every tool needing it will be refused for that account, so pick an account whose permissions cover the operation. Use the accountId values when calling other tools to scope operations to a specific account. An account with emailDraft true and emailSend false wants drafts for the user to review (create_draft, create_response_draft) instead of send_email.")]
     public async Task<string> ListAccounts(
         [Description("Also list disabled accounts (default false), e.g. to explain why an account the user expects is missing. Each entry's enabled field tells them apart.")] bool includeDisabled = false)
     {
@@ -64,6 +64,7 @@ public sealed class ListAccountsTool(
     private static object Describe(AccountPermissions permissions) => new
     {
         emailRead = permissions.EmailRead,
+        emailDraft = permissions.EmailDraft,
         emailSend = permissions.EmailSend,
         calendarRead = permissions.CalendarRead,
         calendarWrite = permissions.CalendarWrite,

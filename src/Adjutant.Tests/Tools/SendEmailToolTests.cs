@@ -25,7 +25,7 @@ public class SendEmailToolTests
         provExp.Setups.SendEmailAsync(
             "acc-1", "to@example.com", "Subject", "Body", Arg.Any<string>(),
             Arg.Any<List<string>?>(), Arg.Any<IReadOnlyList<OutboundEmailAttachment>?>(),
-            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<List<string>?>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult("msg-123"));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();
@@ -106,7 +106,7 @@ public class SendEmailToolTests
         provExp.Setups.SendEmailAsync(
             "acc-1", "to@example.com", "Subject", "Body", Arg.Any<string>(),
             Arg.Any<List<string>?>(), Arg.Any<IReadOnlyList<OutboundEmailAttachment>?>(),
-            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<List<string>?>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult("msg-123"));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();
@@ -131,6 +131,41 @@ public class SendEmailToolTests
 
         regExp.Verify();
         factExp.Verify();
+        provExp.Verify();
+    }
+
+    [TestMethod]
+    public async Task SendEmail_PassesBccThroughToProvider()
+    {
+        var account = TestData.CreateAccount(id: "acc-1", provider: "microsoft365");
+
+        var regExp = new IAccountRegistryCreateExpectations();
+        regExp.Setups.GetAccountAsync("acc-1")
+            .ReturnValue(Task.FromResult<AccountInfo?>(account));
+
+        List<string>? capturedBcc = null;
+        var provExp = new IProviderServiceCreateExpectations();
+        provExp.Setups.SendEmailAsync(
+            "acc-1", "to@example.com", "Subject", "Body", Arg.Any<string>(),
+            Arg.Any<List<string>?>(), Arg.Any<IReadOnlyList<OutboundEmailAttachment>?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<List<string>?>(), Arg.Any<CancellationToken>())
+            .Callback((string _, string _, string _, string _, string _, List<string>? _,
+                       IReadOnlyList<OutboundEmailAttachment>? _, string? _, string? _, List<string>? bcc, CancellationToken _) =>
+            {
+                capturedBcc = bcc;
+                return Task.FromResult("msg-123");
+            });
+
+        var factExp = new IProviderServiceFactoryCreateExpectations();
+        factExp.Setups.GetProvider("microsoft365").ReturnValue(provExp.Instance());
+
+        var tool = new SendEmailTool(regExp.Instance(), factExp.Instance(),
+            new TestAttachmentStore(), NullLogger<SendEmailTool>.Instance);
+
+        await tool.SendEmail(new List<string> { "to@example.com" }, "Subject", "Body", "acc-1",
+            bcc: new List<string> { "hidden@example.com" });
+
+        CollectionAssert.AreEqual(new[] { "hidden@example.com" }, capturedBcc);
         provExp.Verify();
     }
 

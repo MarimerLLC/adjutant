@@ -57,6 +57,57 @@ public interface IProviderService
         IReadOnlyList<OutboundEmailAttachment>? attachments = null,
         string? textBody = null,
         string? htmlBody = null,
+        List<string>? bcc = null,
+        CancellationToken cancellationToken = default);
+
+    // Draft operations. Providers without email throw NotSupportedException; the tools check
+    // the account's capabilities first, so that is never reached from MCP.
+
+    /// <summary>Saves a new message to the Drafts folder without sending it.</summary>
+    Task<DraftWriteResult> CreateDraftAsync(
+        string accountId,
+        DraftContent draft,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves a reply, reply-all or forward of <paramref name="emailId"/> as a draft, threaded with
+    /// the original. <see cref="DraftContent.Body"/> goes above the provider's quoted original;
+    /// <see cref="DraftContent.To"/> adds recipients (and is the only recipients for a forward).
+    /// </summary>
+    Task<DraftWriteResult> CreateResponseDraftAsync(
+        string accountId,
+        string emailId,
+        DraftResponseKind kind,
+        DraftContent draft,
+        bool includeOriginalAttachments = true,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces the parts of a draft that <paramref name="changes"/> sets. Throws
+    /// <see cref="NotADraftException"/> when the id is not a draft.
+    /// </summary>
+    Task<DraftWriteResult> UpdateDraftAsync(
+        string accountId,
+        string draftId,
+        DraftContent changes,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Discards a draft. Throws <see cref="NotADraftException"/> when the id is not a draft.</summary>
+    Task DeleteDraftAsync(
+        string accountId,
+        string draftId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sends a draft exactly as it is stored now, including edits a person made. Throws
+    /// <see cref="NotADraftException"/> when the id is not a draft. Returns the sent message's id,
+    /// as <c>SendEmailAsync</c> does. <paramref name="marker"/> is removed first where the
+    /// provider would keep it on the sent copy.
+    /// </summary>
+    Task<string> SendDraftAsync(
+        string accountId,
+        string draftId,
+        string? marker = null,
         CancellationToken cancellationToken = default);
 
     Task DeleteEmailAsync(

@@ -99,6 +99,7 @@ internal static class PermissionPrompt
     private static string Label(AccountPermission permission) => permission switch
     {
         AccountPermission.EmailRead => "Email: read & manage (read, search, delete, move, mark read)",
+        AccountPermission.EmailDraft => "Email: draft (create, update, delete drafts for review)",
         AccountPermission.EmailSend => "Email: send",
         AccountPermission.CalendarRead => "Calendar: read",
         AccountPermission.CalendarWrite => "Calendar: write (create, update, delete, respond)",

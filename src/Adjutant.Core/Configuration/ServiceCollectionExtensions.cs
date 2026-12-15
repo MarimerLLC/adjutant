@@ -101,6 +101,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<GetEmailAttachmentTool>();
         services.AddSingleton<SearchEmailsTool>();
         services.AddSingleton<SendEmailTool>();
+        services.AddSingleton<EmailDraftTools>();
         services.AddSingleton<DeleteEmailTool>();
         services.AddSingleton<MarkEmailAsReadTool>();
         services.AddSingleton<MoveEmailTool>();

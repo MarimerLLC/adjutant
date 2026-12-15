@@ -28,6 +28,7 @@ public abstract class AccountFormBase
     // Per-capability grants. All default to true so an unmodified form keeps the historical
     // "account can do everything its provider supports" behaviour.
     public bool EmailRead { get; set; } = true;
+    public bool EmailDraft { get; set; } = true;
     public bool EmailSend { get; set; } = true;
     public bool CalendarRead { get; set; } = true;
     public bool CalendarWrite { get; set; } = true;
@@ -44,6 +45,7 @@ public abstract class AccountFormBase
     public AccountPermissions ToPermissions() => new()
     {
         EmailRead = EmailRead,
+        EmailDraft = EmailDraft,
         EmailSend = EmailSend,
         CalendarRead = CalendarRead,
         CalendarWrite = CalendarWrite,
@@ -54,6 +56,7 @@ public abstract class AccountFormBase
     public void LoadPermissions(AccountPermissions permissions)
     {
         EmailRead = permissions.EmailRead;
+        EmailDraft = permissions.EmailDraft;
         EmailSend = permissions.EmailSend;
         CalendarRead = permissions.CalendarRead;
         CalendarWrite = permissions.CalendarWrite;

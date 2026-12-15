@@ -290,8 +290,30 @@ public class IcsProviderService : IIcsProviderService
         IReadOnlyList<OutboundEmailAttachment>? attachments = null,
         string? textBody = null,
         string? htmlBody = null,
+        List<string>? bcc = null,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("ICS provider does not support sending emails.");
+
+    public Task<DraftWriteResult> CreateDraftAsync(
+        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("ICS provider does not support email drafts.");
+
+    public Task<DraftWriteResult> CreateResponseDraftAsync(
+        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
+        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("ICS provider does not support email drafts.");
+
+    public Task<DraftWriteResult> UpdateDraftAsync(
+        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("ICS provider does not support email drafts.");
+
+    public Task DeleteDraftAsync(
+        string accountId, string draftId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("ICS provider does not support email drafts.");
+
+    public Task<string> SendDraftAsync(
+        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("ICS provider does not support email drafts.");
 
     public Task DeleteEmailAsync(
         string accountId, string emailId,

@@ -441,8 +441,30 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
         IReadOnlyList<OutboundEmailAttachment>? attachments = null,
         string? textBody = null,
         string? htmlBody = null,
+        List<string>? bcc = null,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("JSON file provider is read-only; emails cannot be sent.");
+
+    public Task<DraftWriteResult> CreateDraftAsync(
+        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
+
+    public Task<DraftWriteResult> CreateResponseDraftAsync(
+        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
+        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
+
+    public Task<DraftWriteResult> UpdateDraftAsync(
+        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
+
+    public Task DeleteDraftAsync(
+        string accountId, string draftId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
+
+    public Task<string> SendDraftAsync(
+        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
 
     public Task DeleteEmailAsync(
         string accountId, string emailId,

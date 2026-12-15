@@ -39,6 +39,13 @@
                         @if (Model.SupportsWrite(AccountCapabilities.Email))
                         {
                             <div class="form-check">
+                                <InputCheckbox class="form-check-input" @bind-Value="Model.EmailDraft" id="perm-email-draft" />
+                                <label class="form-check-label" for="perm-email-draft">
+                                    Draft
+                                    <span class="d-block text-muted small">Create, update, delete drafts for you to review</span>
+                                </label>
+                            </div>
+                            <div class="form-check">
                                 <InputCheckbox class="form-check-input" @bind-Value="Model.EmailSend" id="perm-email-send" />
                                 <label class="form-check-label" for="perm-email-send">
                                     Send
@@ -135,6 +142,7 @@
     private void GrantAll()
     {
         Model.EmailRead = true;
+        Model.EmailDraft = true;
         Model.EmailSend = true;
         Model.CalendarRead = true;
         Model.CalendarWrite = true;
@@ -145,6 +153,7 @@
     private void RevokeAll()
     {
         Model.EmailRead = false;
+        Model.EmailDraft = false;
         Model.EmailSend = false;
         Model.CalendarRead = false;
         Model.CalendarWrite = false;
