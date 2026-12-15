@@ -31,11 +31,17 @@ internal static partial class GraphMailDrafts
                 Content = draft.EffectiveBody ?? string.Empty,
                 ContentType = draft.IsHtml ? BodyType.Html : BodyType.Text
             },
-            ToRecipients = Recipients(draft.To),
-            CcRecipients = Recipients(draft.Cc),
-            BccRecipients = Recipients(draft.Bcc),
-            Categories = draft.Marker is null ? null : [draft.Marker]
         };
+        // Kiota's backing store serializes every property that was assigned, null included, and
+        // Graph rejects "ccRecipients": null (UnableToDeserializePostBody). Set only real values.
+        if (draft.To is { Count: > 0 })
+            message.ToRecipients = Recipients(draft.To);
+        if (draft.Cc is { Count: > 0 })
+            message.CcRecipients = Recipients(draft.Cc);
+        if (draft.Bcc is { Count: > 0 })
+            message.BccRecipients = Recipients(draft.Bcc);
+        if (draft.Marker is not null)
+            message.Categories = [draft.Marker];
         if (draft.Attachments is { Count: > 0 })
             message.Attachments = GraphAttachmentBuilder.Build(draft.Attachments);
 

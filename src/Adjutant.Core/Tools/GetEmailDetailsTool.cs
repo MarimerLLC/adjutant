@@ -53,6 +53,8 @@ public sealed class GetEmailDetailsTool(
                 receivedDateTime = email.ReceivedDateTime,
                 isRead = email.IsRead,
                 hasAttachments = email.HasAttachments,
+                isDraft = email.IsDraft,
+                draftId = email.DraftId,
                 attachments = email.Attachments.Select(a => new
                 {
                     name = a.Name,
