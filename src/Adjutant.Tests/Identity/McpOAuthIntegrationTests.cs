@@ -137,6 +137,39 @@ public sealed class McpOAuthIntegrationTests
     }
 
     [TestMethod]
+    public async Task An_attachment_link_from_an_oauth_app_works_until_the_app_is_disconnected()
+    {
+        ServeMetadataDocument();
+        await using var client = await _app.ConnectAsync(OAuth(_app.CreateBrowser(), new CapturingTokenCache(),
+            MetadataDocumentUrl, new Uri("http://127.0.0.1:43126/callback")));
+
+        async Task<string> UploadLinkAsync()
+        {
+            var result = await client.CallToolAsync("create_attachment_upload_link", new Dictionary<string, object?>());
+            var text = ((ModelContextProtocol.Protocol.TextContentBlock)result.Content.Single()).Text;
+            Assert.IsFalse(result.IsError == true, text);
+            return JsonDocument.Parse(text).RootElement.GetProperty("url").GetString()!;
+        }
+        static MultipartFormDataContent File() => new() { { new StringContent("bytes"), "file", "f.txt" } };
+
+        using var anonymous = _app.CreateClient();
+        Assert.AreEqual(HttpStatusCode.Created, (await anonymous.PostAsync(await UploadLinkAsync(), File())).StatusCode);
+
+        var unused = await UploadLinkAsync();
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var applications = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictApplicationManager>();
+            var application = await applications.FindByClientIdAsync(MetadataDocumentUrl.AbsoluteUri);
+            var applicationId = await applications.GetIdAsync(application!);
+            Assert.IsTrue(await scope.ServiceProvider.GetRequiredService<ConnectedApps>()
+                .DisconnectAsync(applicationId!, AdjutantApp.Owner));
+        }
+
+        Assert.AreEqual(HttpStatusCode.NotFound, (await anonymous.PostAsync(unused, File())).StatusCode,
+            "a link stops working when the approval that made it is revoked");
+    }
+
+    [TestMethod]
     public async Task Turning_oauth_off_cuts_off_connected_apps_but_not_keys()
     {
         var accessToken = await ConnectAndGetAccessTokenAsync();

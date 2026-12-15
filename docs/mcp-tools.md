@@ -413,10 +413,12 @@ Rules:
 - The link acts as the credential that made it: uploads belong to that caller,
   and a download is checked again against that caller's access when it is used.
   A download link is only made for an attachment the caller can read now.
+  A link stops working if its credential is revoked or expires, or its owner
+  is taken off the allow list, before it is used.
 - The token is 32 random bytes, kept in memory only, never logged. Responses
   carry `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 - An unknown, used, or expired link returns `404`. At most 1000 links are open
-  at once, server-wide.
+  at once, server-wide, and 50 per credential.
 
 #### `GET /attachments/{attachmentId}`
 

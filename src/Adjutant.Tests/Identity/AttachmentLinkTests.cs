@@ -162,11 +162,44 @@ public class AttachmentLinkTests
     public void Open_links_are_capped()
     {
         var store = new AttachmentLinkStore();
-        var caller = new McpCallerContext(AdjutantApp.Owner, "key", []);
         for (var i = 0; i < AttachmentLinkStore.MaxOpenLinks; i++)
-            Assert.IsNotNull(store.Create(AttachmentLinkKind.Upload, caller));
+            Assert.IsNotNull(store.Create(AttachmentLinkKind.Upload,
+                new McpCallerContext(AdjutantApp.Owner, $"key-{i / AttachmentLinkStore.MaxOpenLinksPerCredential}", [])));
 
-        Assert.IsNull(store.Create(AttachmentLinkKind.Upload, caller));
+        Assert.IsNull(store.Create(AttachmentLinkKind.Upload, new McpCallerContext(AdjutantApp.Owner, "fresh-key", [])));
+    }
+
+    [TestMethod]
+    public void One_credential_cannot_take_every_open_link()
+    {
+        var store = new AttachmentLinkStore();
+        var greedy = new McpCallerContext(AdjutantApp.Owner, "greedy", []);
+        for (var i = 0; i < AttachmentLinkStore.MaxOpenLinksPerCredential; i++)
+            Assert.IsNotNull(store.Create(AttachmentLinkKind.Upload, greedy));
+
+        Assert.IsNull(store.Create(AttachmentLinkKind.Upload, greedy));
+        Assert.IsNotNull(store.Create(AttachmentLinkKind.Upload, new McpCallerContext(OtherOwner, "other", [])),
+            "another credential can still get a link");
+    }
+
+    [TestMethod]
+    public async Task A_link_stops_working_when_its_credential_is_revoked()
+    {
+        await using var app = OwnersApp();
+        var keys = app.Services.GetRequiredService<IMcpKeyStore>();
+        var (key, secret) = keys.Create("owner", owner: AdjutantApp.Owner);
+        var attachmentId = await UploadAsync(app, secret, "revoked bytes", "r.pdf");
+        await using var mcp = await OpenToolClientAsync(app, secret);
+        using var upload = await CallAsync(mcp, "create_attachment_upload_link");
+        using var download = await CallAsync(mcp, "create_attachment_download_link", new() { ["attachmentId"] = attachmentId });
+
+        Assert.IsTrue(keys.Revoke(key.Id, AdjutantApp.Owner));
+
+        using var anonymous = app.CreateClient();
+        Assert.AreEqual(HttpStatusCode.NotFound,
+            (await anonymous.PostAsync(upload.RootElement.GetProperty("url").GetString(), FilePart("x", "x.txt"))).StatusCode);
+        Assert.AreEqual(HttpStatusCode.NotFound,
+            (await anonymous.GetAsync(download.RootElement.GetProperty("url").GetString())).StatusCode);
     }
 
     private static AdjutantApp OwnersApp() =>

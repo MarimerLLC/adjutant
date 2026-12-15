@@ -32,6 +32,12 @@ public sealed class AttachmentLinkStore(TimeProvider? timeProvider = null)
     /// <summary>Most links open at once, server-wide, so a caller cannot grow memory without bound.</summary>
     public const int MaxOpenLinks = 1000;
 
+    /// <summary>
+    /// Most links open at once for one credential, so one caller cannot use up
+    /// <see cref="MaxOpenLinks"/> and lock every other user out of links.
+    /// </summary>
+    public const int MaxOpenLinksPerCredential = 50;
+
     private readonly ConcurrentDictionary<string, AttachmentLink> _links = new(StringComparer.Ordinal);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
@@ -43,7 +49,8 @@ public sealed class AttachmentLinkStore(TimeProvider? timeProvider = null)
             ArgumentException.ThrowIfNullOrEmpty(attachmentId);
 
         RemoveExpired();
-        if (_links.Count >= MaxOpenLinks)
+        if (_links.Count >= MaxOpenLinks
+            || _links.Values.Count(l => SameCredential(l.Caller, caller)) >= MaxOpenLinksPerCredential)
             return null;
 
         var link = new AttachmentLink(NewToken(), kind, caller, attachmentId, _time.GetUtcNow().Add(Lifetime));
@@ -74,6 +81,9 @@ public sealed class AttachmentLinkStore(TimeProvider? timeProvider = null)
                 _links.TryRemove(new KeyValuePair<string, AttachmentLink>(token, link));
         }
     }
+
+    private static bool SameCredential(McpCallerContext a, McpCallerContext b) =>
+        string.Equals(a.CredentialId, b.CredentialId, StringComparison.Ordinal);
 
     // 32 random bytes -> 43-char base64url token.
     private static string NewToken() =>

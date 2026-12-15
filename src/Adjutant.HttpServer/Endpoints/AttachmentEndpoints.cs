@@ -67,7 +67,7 @@ public static class AttachmentEndpoints
         return group;
     }
 
-    private static Task<IResult> UploadByLinkAsync(
+    private static async Task<IResult> UploadByLinkAsync(
         string token,
         HttpRequest request,
         AttachmentLinkStore links,
@@ -78,25 +78,30 @@ public static class AttachmentEndpoints
     {
         NoStore(request.HttpContext.Response);
         if (links.Redeem(token, AttachmentLinkKind.Upload) is not { } link)
-            return Task.FromResult(LinkNotFound());
+            return LinkNotFound();
+        if (!await AttachmentLinkCredentials.StillValidAsync(link.Caller, request.HttpContext.RequestServices, cancellationToken))
+            return LinkNotFound();
 
-        return callers.RunAsAsync(link.Caller, () => UploadAsync(request, store, logger, cancellationToken));
+        return await callers.RunAsAsync(link.Caller, () => UploadAsync(request, store, logger, cancellationToken));
     }
 
-    private static Task<IResult> DownloadByLinkAsync(
+    private static async Task<IResult> DownloadByLinkAsync(
         string token,
         HttpResponse response,
         AttachmentLinkStore links,
         HttpMcpCallerContextAccessor callers,
-        IAttachmentStore store)
+        IAttachmentStore store,
+        CancellationToken cancellationToken)
     {
         NoStore(response);
         if (links.Redeem(token, AttachmentLinkKind.Download) is not { } link)
-            return Task.FromResult(LinkNotFound());
+            return LinkNotFound();
+        if (!await AttachmentLinkCredentials.StillValidAsync(link.Caller, response.HttpContext.RequestServices, cancellationToken))
+            return LinkNotFound();
 
         // The store checks access again as the link's caller: the attachment may have been sent or
         // deleted, or its account taken out of the caller's scope, since the link was made.
-        return callers.RunAsAsync(link.Caller, () => Task.FromResult(DownloadAsync(link.AttachmentId!, store)));
+        return await callers.RunAsAsync(link.Caller, () => Task.FromResult(DownloadAsync(link.AttachmentId!, store)));
     }
 
     private static IResult LinkNotFound() =>
