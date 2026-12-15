@@ -309,6 +309,7 @@ would allow, so an over-scoped OAuth grant can still be narrowed at the account 
 ```json
 "Permissions": {
   "emailRead": true,
+  "emailDraft": true,
   "emailSend": false,
   "calendarRead": false,
   "calendarWrite": false,
@@ -321,6 +322,13 @@ Properties worth knowing for a threat model:
 
 - **Grants are per account**, not per provider type. Two accounts on the same provider are scoped
   independently.
+- **Drafting is separate from sending.** `emailDraft` lets an assistant create, change and delete
+  drafts in the mailbox; a draft reaches no one until a person sends it. Only `send_email` and
+  `send_draft` put mail on the wire, and both need `emailSend`. The block above is the
+  review-first setup: the assistant drafts, the person sends. `update_draft`, `delete_draft` and
+  `send_draft` refuse anything that isn't a draft, so they can't be used on other mail. Agent-made
+  drafts carry a marker (category, label or IMAP keyword) and never a header, and logs record
+  recipient counts only.
 - **Enforcement is central.** Every tool resolves its account through `ToolGuard`, which consults
   `AccountCapabilities.IsAllowed` before any provider call is made. A denied operation never
   reaches the provider.

@@ -165,6 +165,11 @@ else
                             <InputText class="form-control" @bind-Value="_model.JunkFolder" />
                             <div class="form-text">Target of move_email "spam"; falls back to the server's \Junk folder.</div>
                         </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Drafts</label>
+                            <InputText class="form-control" @bind-Value="_model.DraftsFolder" />
+                            <div class="form-text">Where draft tools save drafts. Leave empty to use the server's \Drafts folder.</div>
+                        </div>
                     </div>
                 </details>
                 break;

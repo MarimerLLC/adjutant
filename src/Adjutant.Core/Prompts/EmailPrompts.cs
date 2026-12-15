@@ -45,7 +45,8 @@ public sealed class EmailPrompts
 
     [McpServerPrompt(Name = "draft_reply"), Description(
         "Drafts a reply to a specific email. Provide the email ID and account ID (from get_emails) " +
-        "and optionally a tone for the reply.")]
+        "and optionally a tone for the reply. When the account permits drafting, the reply is saved as a " +
+        "threaded draft in the mailbox for review; otherwise it is shown in chat before sending.")]
     public string DraftReply(
         [Description("Email ID to reply to. Obtain from get_emails.")] string emailId,
         [Description("Account ID the email belongs to. Obtain from list_accounts.")] string accountId,
@@ -56,8 +57,14 @@ public sealed class EmailPrompts
 
             1. Call get_email_details with emailId="{emailId}" and accountId="{accountId}" to read the full message.
             2. Draft a {tone} reply that addresses the key points in the email.
-            3. Present the draft to me for review before sending.
-            4. Ask if I'd like to adjust anything, then call send_email if I approve.
+            3. Call list_accounts and check account "{accountId}":
+               - If its permissions include emailDraft: true, save the reply as a draft in my mailbox with
+                 create_response_draft(accountId="{accountId}", emailId="{emailId}", kind="reply", body=<your reply>).
+                 Use kind="replyAll" if the email went to several people who should all see the answer.
+                 Tell me the draft is waiting in my Drafts folder and give me the webLink (if it is not null),
+                 so I can review, edit and send it myself. Do not call send_email.
+               - Otherwise, present the draft to me in chat, ask if I'd like to adjust anything,
+                 and call send_email only if I approve.
 
             Reply tone: {tone}
             - professional: formal, courteous, clear
@@ -80,7 +87,18 @@ public sealed class EmailPrompts
             : note;
 
         return $$"""
-            Please forward an email with its attachments. Follow these steps in order — the attachment flow is non-obvious, so do not skip steps:
+            Please forward an email with its attachments.
+
+            First call list_accounts and check account "{{accountId}}". If its permissions include emailDraft: true,
+            save the forward as a draft for me to review instead of sending it — the provider keeps the original's
+            attachments, so no stash steps are needed:
+
+               create_response_draft(accountId="{{accountId}}", emailId="{{emailId}}", kind="forward",
+                                     to=[<each address in "{{forwardTo}}">], body=<the note below>)
+
+            Then tell me the draft is in my Drafts folder, with its webLink if it is not null, and stop.
+
+            Otherwise (no emailDraft), send it now. Follow these steps in order — the attachment flow is non-obvious, so do not skip steps:
 
             1. Call get_email_details with emailId="{{emailId}}" and accountId="{{accountId}}".
                - Capture the subject, body, and attachments[] array.

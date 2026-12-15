@@ -33,6 +33,7 @@ only adds accounts within the same scope.
       ],
       "permissions": {
         "emailRead": true,
+        "emailDraft": true,
         "emailSend": false,
         "calendarRead": true,
         "calendarWrite": true,
@@ -50,12 +51,13 @@ account whose permissions cover the operation. See [Account permissions](#accoun
 
 ### Account permissions
 
-Each account carries six independent grants. Tools map onto them as follows:
+Each account carries seven independent grants. Tools map onto them as follows:
 
 | Permission | Tools it gates |
 |---|---|
 | `emailRead` | `get_emails`, `search_emails`, `get_email_details`, `get_email_attachment`, `get_contextual_email_summary`, `get_unsubscribe_info`, `delete_email`, `move_email`, `mark_email_as_read`, `bulk_delete_emails`, `bulk_move_emails`, `bulk_mark_emails_as_read` |
-| `emailSend` | `send_email`, `unsubscribe_from_email` |
+| `emailDraft` | `create_draft`, `create_response_draft` (which also needs `emailRead`), `update_draft`, `delete_draft` |
+| `emailSend` | `send_email`, `send_draft`, `unsubscribe_from_email` |
 | `calendarRead` | `list_calendars`, `get_calendar_events`, `get_calendar_event_details` |
 | `calendarWrite` | `create_event`, `update_event`, `delete_event`, `respond_to_event` |
 | `contactsRead` | `get_contacts`, `search_contacts`, `get_contact_details` |
@@ -63,6 +65,10 @@ Each account carries six independent grants. Tools map onto them as follows:
 
 Mailbox management (delete, move, mark read) sits under `emailRead` rather than `emailSend`:
 `emailSend` is strictly about putting new mail into the world on the account's behalf.
+`emailDraft` writes drafts into the mailbox, which reach no one until a person sends them (or
+`send_draft` does, which needs `emailSend`). The review-first setup is `emailDraft: true` with
+`emailSend: false`: the assistant does the whole job and the person reviews and sends from their
+own mail client.
 
 Two behaviours differ by how the account was chosen:
 
@@ -332,6 +338,7 @@ Send email from specific account (requires explicit account selection or smart r
 - `textBody` (optional): plain-text body, required when `bodyFormat` is `"multipart"`
 - `htmlBody` (optional): HTML body, required when `bodyFormat` is `"multipart"`
 - `cc` (optional): CC recipients
+- `bcc` (optional): BCC recipients, hidden from the other recipients
 - `attachments` (optional): File attachments. JSON array of objects. Each item
   must use one of two shapes:
 
@@ -363,6 +370,84 @@ Send email from specific account (requires explicit account selection or smart r
   Microsoft 365 and Outlook.com additionally cap each individual attachment at
   **3 MB** (the Graph SendMail endpoint limit). Larger files are rejected with
   a clear error. ICS and JSON file providers are read-only and reject any send.
+
+### Drafts
+
+The draft tools save mail in the account's Drafts folder for a person to review, edit and send
+from their own mail client. Every one of them needs an explicit `accountId`; there is no smart
+routing, because a draft in the wrong mailbox is invisible to the person who should review it.
+List and read drafts with `get_emails` / `search_emails` / `get_email_details` and
+`folder: "drafts"`; results carry `isDraft` and `draftId`.
+
+Draft writes (`create_draft`, `create_response_draft`, `update_draft`) return:
+
+```json
+{
+  "success": true,
+  "accountId": "work",
+  "draftId": "AAMkAD...",
+  "emailId": "AAMkAD...",
+  "webLink": "https://outlook.office365.com/owa/?ItemID=...",
+  "threaded": true
+}
+```
+
+- `draftId` is what `update_draft`, `delete_draft` and `send_draft` take. On Gmail it differs
+  from the message id (`emailId`); elsewhere they are equal. IMAP gives the draft a new id on every
+  update, so use the returned one.
+- `webLink` opens the draft in the provider's web client: Graph's `webLink` (Microsoft 365,
+  Outlook.com), a Gmail drafts URL, or an Outlook on the web link on the EWS host. It is `null` on
+  IMAP.
+- `threaded` is false when a response draft could not be attached to the original's thread.
+
+#### `create_draft`
+Saves a new message to Drafts. Needs `emailDraft`.
+
+**Parameters**: `accountId`, `to` (array), `subject`, `body`, `bodyFormat` (default `"html"`;
+`"text"` or `"multipart"`), `cc`, `bcc`, `attachments`, `textBody`, `htmlBody` — the same rules as
+`send_email`, including stash `attachmentId`s, which a refused call leaves unconsumed.
+
+#### `create_response_draft`
+A reply, reply-all or forward of an existing message, threaded with it. Needs `emailDraft` and
+`emailRead` (it reads the original).
+
+**Parameters**:
+- `accountId`, `emailId`: the original message
+- `kind` (default `"reply"`): `"reply"`, `"replyAll"` or `"forward"`
+- `body`, `bodyFormat` (`"html"` default, or `"text"`): the new text, which goes above the quote of
+  the original that the provider adds
+- `to`: required for `"forward"`; for replies, recipients added to the original's
+- `cc`, `bcc`, `attachments`
+- `includeOriginalAttachments` (default true): a forward keeps the original's attachments
+
+Per provider: Graph `createReply` / `createReplyAll` / `createForward` and a PATCH of the body;
+Gmail `drafts.create` with the original's `threadId` and `In-Reply-To` / `References`; IMAP builds
+the MIME with those headers and APPENDs it to Drafts; EWS `ReplyToItem` / `ReplyAllToItem` /
+`ForwardItem` with `MessageDisposition=SaveOnly`.
+
+#### `update_draft`
+Replaces only the fields given: `to`, `cc`, `bcc`, `subject`, `body` (with `bodyFormat`),
+`attachments`. A list replaces the whole list and an empty list clears it. Works on any draft,
+including ones the person wrote; refuses an id that isn't a draft. Needs `emailDraft`.
+
+#### `delete_draft`
+Discards any draft; refuses an id that isn't a draft, so it can't stand in for `delete_email`.
+Needs `emailDraft`.
+
+#### `send_draft`
+Sends the draft exactly as it is stored now, including edits the person made by hand, and returns
+`messageId` and `accountUsed` like `send_email`. Needs `emailSend`. Refuses an id that isn't a
+draft and a draft with no recipients.
+
+#### Draft marker
+Agent-made drafts are tagged so a person can see them together: a category on Microsoft 365,
+Outlook.com and Exchange, a label on Gmail, and a keyword (`$Adjutant`) on IMAP. The name comes from
+the server setting `Adjutant:Drafts:MarkerName` (default `Adjutant`; environment variable
+`ADJUTANT_Adjutant__Drafts__MarkerName`); empty turns it off. The marker is never a header, and
+`send_draft` removes it before sending where the provider would keep it on the sent copy.
+
+Limits: Exchange (EWS) drafts don't take attachments. IMAP accounts need a SPECIAL-USE `\Drafts`
+folder or the `draftsFolder` setting in `providerConfig`.
 
 ### Attachment uploads (HTTP mode)
 

@@ -58,7 +58,7 @@ public class DraftMimeBuilderTests
         var reply = DraftMimeBuilder.CreateResponse(Original(), DraftResponseKind.Reply,
             new DraftContent { Body = "<p>Thanks</p>", BodyFormat = "html" }, Self, true, null);
 
-        var html = reply.HtmlBody;
+        var html = reply.HtmlBody!;
         var newAt = html.IndexOf("Thanks", StringComparison.Ordinal);
         var quoteAt = html.IndexOf("Original text", StringComparison.Ordinal);
         Assert.IsTrue(newAt >= 0 && quoteAt > newAt, html);

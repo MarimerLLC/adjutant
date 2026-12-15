@@ -51,10 +51,15 @@ to find a message there — e.g. after moving it.
 
 Returns full body, recipients, and the `attachments[]` array. Each
 attachment has `attachmentId` — feed that to `get_email_attachment`.
+`isDraft` and `draftId` tell whether the message is an unsent draft.
 
-### `send_email(to[], subject, body, accountId?, bodyFormat="html", cc?[], attachments?[], textBody?, htmlBody?)`
+### `send_email(to[], subject, body, accountId?, bodyFormat="html", cc?[], attachments?[], textBody?, htmlBody?, bcc?[])`
+
+Sends immediately. To leave the message for the user to review and send
+themselves, use the draft tools below instead.
 
 - `to` is an array of strings. Single recipient: `["alice@x"]`.
+- `cc` and `bcc` are arrays too; `bcc` recipients are hidden from the others.
 - `bodyFormat` defaults to `"html"`. Options:
   - `"html"`: `body` must be real HTML markup (Markdown is not converted).
   - `"text"`: `body` is sent as plain text.
@@ -69,6 +74,72 @@ attachment has `attachmentId` — feed that to `get_email_attachment`.
 - `attachments`: see `attachments` guide. Pass either `{attachmentId: "..."}`
   (from the upload endpoint or `get_email_attachment` stash mode) or
   `{name: "...", base64Content: "..."}` for very small files.
+
+### Drafts for the user to review
+
+When the user should look at a message before it goes out, save it as a
+draft in their own mailbox instead of sending it. They review, edit and
+send it from Outlook, Gmail or their usual client. Check `list_accounts`:
+an account with `emailDraft: true` and `emailSend: false` is set up for
+exactly this — draft, don't send.
+
+All draft tools need an explicit `accountId` (no smart routing: a draft in
+the wrong mailbox is invisible to the person who should review it). Draft
+writes return:
+
+```json
+{ "success": true, "accountId": "work", "draftId": "...", "emailId": "...",
+  "webLink": "https://...", "threaded": true }
+```
+
+Give the user the `webLink` so they can open the draft (it is `null` on
+IMAP: tell them it is in their Drafts folder). `threaded` is false when a
+response draft could not be attached to the original's thread.
+
+#### `create_draft(accountId, to[], subject, body, bodyFormat="html", cc?[], bcc?[], attachments?[], textBody?, htmlBody?)`
+
+Saves a new message to Drafts. Same body and attachment rules as
+`send_email`, including stash `attachmentId`s. Needs `emailDraft`.
+
+#### `create_response_draft(accountId, emailId, kind="reply", body, bodyFormat="html", to?[], cc?[], bcc?[], attachments?[], includeOriginalAttachments=true)`
+
+A threaded reply (`kind="reply"`), reply-all (`"replyAll"`) or forward
+(`"forward"`) of an existing message. `body` is only the new text — the
+provider puts the quoted original below it, so don't paste the original
+yourself. For replies the recipients come from the original and `to`/`cc`
+add more; a forward needs `to`. Forwards keep the original's attachments
+unless `includeOriginalAttachments=false`. Needs `emailDraft` and
+`emailRead`.
+
+#### `update_draft(accountId, draftId, to?[], cc?[], bcc?[], subject?, body?, bodyFormat?, attachments?[])`
+
+Replaces only the fields given; a list replaces the whole list, and an
+empty list clears it. A new `body` replaces the whole body, including any
+quoted original. Works on any draft, including ones the user wrote, and
+refuses anything that isn't a draft. **On IMAP the `draftId` changes on
+every update** — use the returned one.
+
+#### `delete_draft(accountId, draftId)`
+
+Discards any draft; refuses anything that isn't a draft (use
+`delete_email` for other mail).
+
+#### `send_draft(accountId, draftId)`
+
+Sends the draft exactly as it is stored now, including edits the user made
+by hand. Needs `emailSend`, like `send_email` — an account that only
+permits drafting refuses it. Refuses a draft with no recipients. Returns
+`messageId` and `accountUsed`.
+
+Finding drafts: `get_emails(accountId, folder="drafts")`. Results carry
+`isDraft` and `draftId` (the id the draft tools take; it differs from `id`
+only on Gmail).
+
+Agent-made drafts are tagged so the user can see them together: a category
+(Microsoft 365, Outlook.com, Exchange), a label (Gmail) or an IMAP keyword
+(`$Adjutant`), named by the server setting `Drafts:MarkerName`.
+
+Exchange (EWS) drafts don't take attachments.
 
 ### `delete_email(accountId, emailId)`
 
