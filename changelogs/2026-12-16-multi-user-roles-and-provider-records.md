@@ -1,7 +1,7 @@
 # Console Roles and Provider Records
 
 **Date:** 2026-12-16
-**Version:** Unreleased
+**Version:** 3.0.0
 **Issue:** [#124](https://github.com/MarimerLLC/adjutant/issues/124)
 
 ---

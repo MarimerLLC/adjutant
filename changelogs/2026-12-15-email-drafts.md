@@ -1,7 +1,7 @@
 # Drafts for Human Review
 
 **Date:** 2026-12-15
-**Version:** Unreleased
+**Version:** 3.0.0
 
 ---
 

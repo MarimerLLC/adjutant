@@ -1,7 +1,7 @@
 # Outbound Connections Reach Only Public Addresses
 
 **Date:** 2026-12-01
-**Version:** Unreleased
+**Version:** 3.0.0
 **Issue:** [#124](https://github.com/MarimerLLC/adjutant/issues/124)
 
 ---
