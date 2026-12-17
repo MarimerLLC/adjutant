@@ -1,0 +1,95 @@
+@using Adjutant.Core.Models
+@using Adjutant.HttpServer.BlazorAdmin
+
+@*
+    Lets the user pick a provider record for an account. With a record, the form hides the
+    fields that the record supplies (see AccountFormBase.IsSetByProvider). Shown only when a
+    record exists for the type, or when the account already uses one.
+
+    A member cannot enter provider settings (AllowInline is false): the picker is always shown,
+    and the server refuses an account without an enabled record (ConsoleAccess.CheckAccountSettings).
+*@
+
+@if (Records.Count > 0 || !string.IsNullOrEmpty(Model.ProviderId) || !AllowInline)
+{
+    <div class="mb-3">
+        <label class="form-label">Provider</label>
+        @if (!AllowInline && Records.Count == 0)
+        {
+            <div class="alert alert-warning mb-2">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                No provider of this type is set up. Ask an instance administrator to add one.
+            </div>
+        }
+        <select class="form-select" value="@Model.ProviderId" @onchange="OnSelect">
+            @if (AllowInline)
+            {
+                <option value="">Enter the provider settings on this form</option>
+            }
+            else
+            {
+                <option value="" disabled>Choose a provider</option>
+            }
+            @foreach (var record in Records)
+            {
+                <option value="@record.Id">@record.DisplayName@(record.Enabled ? "" : " (disabled)")</option>
+            }
+            @if (!string.IsNullOrEmpty(Model.ProviderId) && Records.All(r => r.Id != Model.ProviderId))
+            {
+                <option value="@Model.ProviderId">@Model.ProviderId (not available)</option>
+            }
+        </select>
+        @if (Model.SelectedProvider is { Enabled: false })
+        {
+            <div class="form-text text-warning">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                This provider record is disabled, so this account is inactive until an administrator enables it.
+            </div>
+        }
+        else if (Model.SelectedProvider is { } selected)
+        {
+            <div class="form-text">
+                The provider record supplies the shared settings@(ProviderTypes.IsOAuth(selected.Type) ? " (app registration)" : "").
+                Enter only the values for this account.
+                @if (selected.AllowedHosts.Count > 0)
+                {
+                    <span>Hosts you can use: <code>@string.Join(", ", selected.AllowedHosts)</code>.</span>
+                }
+            </div>
+        }
+        else if (!string.IsNullOrEmpty(Model.ProviderId))
+        {
+            <div class="form-text text-warning">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                Provider record '@Model.ProviderId' is missing or disabled, so this account is inactive.
+                Choose another record, or enter the settings on this form.
+            </div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The records that fit the account's type: the enabled ones, plus the one the account already uses.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ProviderDefinition> Records { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public AccountFormBase Model { get; set; } = default!;
+
+    /// <summary>Called with the chosen record, or null for settings on the form.</summary>
+    [Parameter]
+    public EventCallback<ProviderDefinition?> OnChanged { get; set; }
+
+    /// <summary>False for a member: only an instance administrator can enter provider settings on the form.</summary>
+    [Parameter]
+    public bool AllowInline { get; set; } = true;
+
+    private async Task OnSelect(ChangeEventArgs e)
+    {
+        var id = e.Value?.ToString() ?? "";
+        var record = Records.FirstOrDefault(r => r.Id == id);
+        if (record is null && id.Length > 0)
+            return; // The unavailable record stays as it is.
+        await OnChanged.InvokeAsync(record);
+    }
+}

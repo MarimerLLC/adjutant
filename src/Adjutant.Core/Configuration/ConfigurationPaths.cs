@@ -183,6 +183,13 @@ public static class ConfigurationPaths
     /// Creates a default appsettings.json file if it doesn't exist.
     /// Returns true if a new file was created.
     /// </summary>
+    /// <summary>
+    /// The key under <c>Adjutant</c> that records that the one-time upgrade to provider records
+    /// ran (or that the file was created by a version with provider records, so it has nothing
+    /// to upgrade). The upgrade does not run again when the key is true.
+    /// </summary>
+    public const string ProviderRecordsMigratedKey = "ProviderRecordsMigrated";
+
     public static bool EnsureConfigFileExists()
     {
         EnsureDataDirectoryExists();
@@ -193,6 +200,7 @@ public static class ConfigurationPaths
             var defaultConfig = """
                 {
                   "Adjutant": {
+                    "ProviderRecordsMigrated": true,
                     "Accounts": []
                   }
                 }

@@ -4,6 +4,7 @@ using Spectre.Console.Cli;
 using Adjutant.Auth;
 using Adjutant.Core.Configuration;
 using Adjutant.Core.Models;
+using Adjutant.Core.Security;
 using Adjutant.Core.Services;
 using System.Text.Json;
 using System.ComponentModel;
@@ -17,6 +18,7 @@ public class ListAccountsCommand : AsyncCommand<ListAccountsCommand.Settings>
 {
     private readonly IM365AuthenticationService _m365AuthService;
     private readonly IGoogleAuthenticationService _googleAuthService;
+    private readonly PasswordProtector _passwordProtector;
 
     public class Settings : CommandSettings
     {
@@ -25,10 +27,14 @@ public class ListAccountsCommand : AsyncCommand<ListAccountsCommand.Settings>
         public string? ConfigPath { get; init; }
     }
 
-    public ListAccountsCommand(IM365AuthenticationService m365AuthService, IGoogleAuthenticationService googleAuthService)
+    public ListAccountsCommand(
+        IM365AuthenticationService m365AuthService,
+        IGoogleAuthenticationService googleAuthService,
+        PasswordProtector passwordProtector)
     {
         _m365AuthService = m365AuthService;
         _googleAuthService = googleAuthService;
+        _passwordProtector = passwordProtector;
     }
 
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings)
@@ -82,6 +88,7 @@ public class ListAccountsCommand : AsyncCommand<ListAccountsCommand.Settings>
             table.AddColumn("[bold]ID[/]");
             table.AddColumn("[bold]Display Name[/]");
             table.AddColumn("[bold]Provider[/]");
+            table.AddColumn("[bold]Provider Record[/]");
             table.AddColumn("[bold]Enabled[/]");
             table.AddColumn("[bold]Status[/]");
             table.AddColumn("[bold]Permissions[/]");
@@ -108,16 +115,39 @@ public class ListAccountsCommand : AsyncCommand<ListAccountsCommand.Settings>
 
                         var enabledStr = enabled ? "[green]Yes[/]" : "[red]No[/]";
 
-                        // Check credential status
-                        var statusStr = await GetCredentialStatusAsync(account, id, provider);
+                        // Merge the provider record (ProviderId) as the server does.
+                        var effective = AccountConfigurationEntry.Resolve(account, adjutantElement, _passwordProtector);
+                        var providerRecord = string.IsNullOrWhiteSpace(effective.Account.ProviderId)
+                            ? "[dim]-[/]"
+                            : Markup.Escape(effective.Account.ProviderId);
+
+                        // Check credential status. An account whose record cannot be used does not run.
+                        string statusStr;
+                        string permissionsStr;
+                        if (AccountConfigJson.DescribeProviderProblem(effective) is { } problem)
+                        {
+                            statusStr = $"[red]Inactive: {Markup.Escape(problem)}[/]";
+                            permissionsStr = "[red]none[/]";
+                        }
+                        else
+                        {
+                            var hasConfig = effective.Status != ProviderLinkStatus.None ||
+                                TryGetElement(account, out _, "ProviderConfig", "providerConfig");
+                            var providerConfig = effective.Account.ProviderConfig;
+                            statusStr = hasConfig
+                                ? await GetCredentialStatusAsync(providerConfig, id, provider)
+                                : "[yellow]No config[/]";
+                            permissionsStr = DescribePermissions(account, providerConfig, id, provider);
+                        }
 
                         table.AddRow(
                             id,
                             displayName,
                             provider,
+                            providerRecord,
                             enabledStr,
                             statusStr,
-                            DescribePermissions(account, id, provider),
+                            permissionsStr,
                             domains
                         );
                     }
@@ -141,14 +171,9 @@ public class ListAccountsCommand : AsyncCommand<ListAccountsCommand.Settings>
     /// Renders the account's effective permissions — its grants intersected with what the
     /// provider supports — so a revoked capability is visible without opening the config file.
     /// </summary>
-    private static string DescribePermissions(Dictionary<string, JsonElement> account, string accountId, string provider)
+    private static string DescribePermissions(
+        Dictionary<string, JsonElement> account, Dictionary<string, string> providerConfig, string accountId, string provider)
     {
-        var providerConfig = new Dictionary<string, string>();
-        if (TryGetElement(account, out var providerConfigElem, "ProviderConfig", "providerConfig"))
-        {
-            providerConfig = AccountConfigJson.ReadProviderConfig(providerConfigElem);
-        }
-
         var accountInfo = new AccountInfo
         {
             Id = accountId,
@@ -196,18 +221,11 @@ public class ListAccountsCommand : AsyncCommand<ListAccountsCommand.Settings>
     /// <summary>
     /// Check if the account has a valid cached credential
     /// </summary>
-    private async Task<string> GetCredentialStatusAsync(Dictionary<string, JsonElement> account, string accountId, string provider)
+    /// <param name="providerConfig">The account's config with its provider record merged.</param>
+    private async Task<string> GetCredentialStatusAsync(Dictionary<string, string> providerConfig, string accountId, string provider)
     {
         try
         {
-            // Get provider config
-            if (!TryGetElement(account, out var providerConfigElem, "ProviderConfig", "providerConfig"))
-            {
-                return "[yellow]No config[/]";
-            }
-
-            var providerConfig = AccountConfigJson.ReadProviderConfig(providerConfigElem);
-
             // Build a temporary AccountInfo to use the shared auth-requirement logic
             var accountInfo = new AccountInfo
             {

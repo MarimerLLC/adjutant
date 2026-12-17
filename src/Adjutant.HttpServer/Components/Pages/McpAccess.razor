@@ -17,6 +17,8 @@
 @inject OAuthAvailability OAuth
 @inject TimeProvider Time
 @inject AuthenticationStateProvider AuthenticationState
+@inject ConsoleAccess Access
+@inject ConsoleAudit Audit
 
 @* "/admin/ui/keys" is the page's old address (MCP Keys), kept so bookmarks still work. *@
 
@@ -142,6 +144,10 @@
                 <thead>
                     <tr>
                         <th>Label</th>
+                        @if (IsInstanceAdmin)
+                        {
+                            <th>Owner</th>
+                        }
                         <th>Accounts</th>
                         <th>Created</th>
                         <th>Last used</th>
@@ -157,6 +163,10 @@
                                 @key.Label
                                 <div class="text-muted small font-monospace">@key.Id</div>
                             </td>
+                            @if (IsInstanceAdmin)
+                            {
+                                <td class="small">@DescribeOwner(key)</td>
+                            }
                             <td class="small">@(key.AllowedAccounts is { Count: > 0 } ids ? string.Join(", ", ids) : key.Owner is null ? "Legacy shared accounts" : "All available accounts")</td>
                             <td class="small">@key.CreatedUtc.LocalDateTime.ToString("g")</td>
                             <td class="small">
@@ -192,7 +202,7 @@
                                 {
                                     <button class="btn btn-sm btn-outline-danger"
                                             @onclick="() => Revoke(key)" disabled="@_busy">
-                                        Revoke
+                                        @(IsOwnKey(key) ? "Revoke" : "Revoke as administrator")
                                     </button>
                                 }
                                 else
@@ -209,6 +219,13 @@
             <p class="form-text mb-0">
                 Revoked and expired keys are kept for the record and don't work. "Last used" is
                 written lazily, so it can lag real activity by a few minutes.
+                @if (IsInstanceAdmin)
+                {
+                    <text>
+                        As an instance administrator you see the keys of every user, so you can revoke
+                        one. You never see a key itself.
+                    </text>
+                }
             </p>
         }
     </div>
@@ -296,6 +313,13 @@
                                 }
                                 else
                                 {
+                                    @if (IsInstanceAdmin && ApprovedByMe(app))
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger me-1"
+                                                @onclick="() => DisconnectMineAsync(app)" disabled="@_busy">
+                                            Disconnect for me
+                                        </button>
+                                    }
                                     <button class="btn btn-sm btn-outline-danger"
                                             @onclick="() => _confirmDisconnect = app.ApplicationId" disabled="@_busy">
                                         @(IsInstanceAdmin ? "Disconnect for all users" : "Disconnect")
@@ -310,7 +334,7 @@
                 @if (IsInstanceAdmin)
                 {
                     <text>
-                        You are signed in with the admin token, so this list shows the apps of every user.
+                        You are an instance administrator, so this list shows the apps of every user.
                         Disconnect for all users revokes every approval and token the app holds, for example
                         when an app is compromised. Each user must connect it again and approve it.
                     </text>
@@ -343,14 +367,18 @@
     ];
 
     private List<McpApiKey> _keys = [];
-    private string? _owner;
+    private ConsoleActor? _actor;
+
+    /// <summary>The owner of the keys that this session creates: null for the admin token (legacy keys).</summary>
+    private string? _owner => _actor?.Email;
     private string AppSubject => _owner ?? AuthorizationEndpoint.AdminTokenSubject;
 
     /// <summary>
-    /// A session signed in with the admin token (no owner) is the instance admin: it sees every
-    /// user's apps and disconnects an app for all of them.
+    /// An instance administrator (by role, or the admin token) also sees the keys and apps of
+    /// every user, as metadata, and can revoke a key or disconnect an app for all users. A member
+    /// sees only their own keys and apps.
     /// </summary>
-    private bool IsInstanceAdmin => _owner is null;
+    private bool IsInstanceAdmin => ConsoleAccess.IsInstanceAdmin(_actor);
     private List<ConnectedApp>? _apps;
     private string _newLabel = "";
     private int _newLifetimeDays = 90;
@@ -434,15 +462,40 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _owner = AdminSessionPolicy.GetOwner((await AuthenticationState.GetAuthenticationStateAsync()).User);
+        _actor = Access.Resolve((await AuthenticationState.GetAuthenticationStateAsync()).User);
+        if (_actor is null)
+            return;
         ReloadKeys();
-        _accounts = (await McpAccountSelection.ListAsync(AccountRegistry, _owner)).OrderBy(a => a.DisplayName).ToList();
+        _accounts = (await McpAccountSelection.ListAsync(AccountRegistry, _owner, IsInstanceAdmin)).OrderBy(a => a.DisplayName).ToList();
         await ReloadAppsAsync();
     }
 
-    private void ReloadKeys() => _keys = [.. KeyStore.List().Where(key =>
-        key.OrganizationId == AccountInfo.DefaultOrganizationId &&
-        (key.Owner is null || string.Equals(key.Owner, _owner, StringComparison.OrdinalIgnoreCase)))];
+    /// <summary>
+    /// True for a key of the actor: their own, or for an instance administrator a legacy key (no owner).
+    /// </summary>
+    private bool IsOwnKey(McpApiKey key) =>
+        key.Owner is null ? IsInstanceAdmin : string.Equals(key.Owner, _owner, StringComparison.OrdinalIgnoreCase);
+
+    private string DescribeOwner(McpApiKey key) =>
+        key.Owner is null ? "Legacy (no owner)" :
+        string.Equals(key.Owner, _owner, StringComparison.OrdinalIgnoreCase) ? "You" : key.Owner;
+
+    private bool ApprovedByMe(ConnectedApp app) =>
+        app.ApprovedBy.Contains(AppSubject, StringComparer.OrdinalIgnoreCase);
+
+    // Re-read the actor: a demotion or a disable takes effect before the circuit is revalidated.
+    private bool RefreshActor()
+    {
+        _actor = _actor is { IsTokenSession: true } ? _actor : Access.ResolveEmail(_actor?.Email);
+        if (_actor is null)
+            _error = "Your console access has ended. Sign in again.";
+        return _actor is not null;
+    }
+
+    private void ReloadKeys() => _keys = [.. KeyStore.List()
+        .Where(key => key.OrganizationId == AccountInfo.DefaultOrganizationId &&
+                      (IsInstanceAdmin || (key.Owner is not null && IsOwnKey(key))))
+        .OrderBy(key => IsOwnKey(key) ? 0 : 1)];
 
     private async Task ReloadAppsAsync()
     {
@@ -473,12 +526,16 @@
             return;
         }
 
+        if (!RefreshActor())
+            return;
+
         _busy = true;
         _error = null;
         try
         {
             TimeSpan? lifetime = _newLifetimeDays > 0 ? TimeSpan.FromDays(_newLifetimeDays) : null;
-            var allowedAccounts = await McpAccountSelection.ResolveAsync(AccountRegistry, _owner, _accountAccess, _selectedAccounts);
+            var allowedAccounts = await McpAccountSelection.ResolveAsync(
+                AccountRegistry, _owner, IsInstanceAdmin, _accountAccess, _selectedAccounts);
             var (_, secret) = KeyStore.Create(_newLabel, lifetime, allowedAccounts, _owner);
             _newSecret = secret;
             _newLabel = "";
@@ -498,12 +555,50 @@
 
     private void Revoke(McpApiKey key)
     {
+        if (!RefreshActor())
+            return;
+
         _busy = true;
         _error = null;
         try
         {
-            KeyStore.Revoke(key.Id, _owner);
+            if (IsOwnKey(key))
+            {
+                KeyStore.Revoke(key.Id, _owner);
+            }
+            else if (IsInstanceAdmin)
+            {
+                if (KeyStore.RevokeAsAdministrator(key.Id))
+                    Audit.KeyRevokedForUser(_actor!, key.Id);
+            }
+            else
+            {
+                _error = "You can revoke only your own keys.";
+            }
             ReloadKeys();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DisconnectMineAsync(ConnectedApp app)
+    {
+        if (!RefreshActor())
+            return;
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            if (!await ConnectedApps.DisconnectAsync(app.ApplicationId, AppSubject))
+                _error = $"{app.Name} is no longer connected for you.";
+            await ReloadAppsAsync();
         }
         catch (Exception ex)
         {
@@ -517,6 +612,9 @@
 
     private async Task DisconnectAsync(ConnectedApp app)
     {
+        if (!RefreshActor())
+            return;
+
         _busy = true;
         _error = null;
         try
@@ -524,6 +622,8 @@
             var disconnected = IsInstanceAdmin
                 ? await ConnectedApps.DisconnectForAllUsersAsync(app.ApplicationId)
                 : await ConnectedApps.DisconnectAsync(app.ApplicationId, AppSubject);
+            if (disconnected && IsInstanceAdmin)
+                Audit.AppDisconnectedForAll(_actor!, app.ApplicationId);
             if (!disconnected)
                 _error = $"{app.Name} is no longer connected.";
             _confirmDisconnect = null;

@@ -147,14 +147,26 @@ the result.
 
 ## Disabled accounts
 
-Accounts can be marked disabled via the admin UI. A disabled account is
-switched off for every tool: `list_accounts` leaves it out, the fan-outs
-and smart routing never pick it, and naming it explicitly fails with
-`Account '<id>' is disabled. ...` (in a `bulk_*` tool, just that item
-fails). If a previously-known `accountId` stops working, re-call
-`list_accounts` to refresh.
+An account can be inactive for several reasons: its owner disabled it,
+an administrator disabled it, its provider record is unavailable, or an
+administrator disabled its owner. An inactive account is switched off
+for every tool: `list_accounts` leaves it out, the fan-outs and smart
+routing never pick it, and naming it explicitly fails with an error that
+names the reason (in a `bulk_*` tool, just that item fails). If a
+previously-known `accountId` stops working, re-call `list_accounts` to
+refresh.
 
-To find out whether an account the user expects is missing because it
-is disabled, call `list_accounts(includeDisabled=true)`: every entry
-carries `enabled`. Tell the user to re-enable it in the admin console
-rather than working around it.
+To find out why an account the user expects is missing, call
+`list_accounts(includeDisabled=true)`. Every entry carries `enabled` and
+`status`:
+
+- `disabled`: the owner can enable it again in the console.
+- `disabledByAdministrator`: only an administrator of the server can
+  enable it again.
+- `providerUnavailable`: an administrator must fix the provider record
+  (Providers page), or the owner must choose another record.
+- `ownerDisabled`: an administrator disabled the account's owner.
+
+Tell the user who can fix it rather than working around it. An account
+that belongs to another user is never listed, and naming it gives
+`Account '<id>' not found`, as for an unknown account.

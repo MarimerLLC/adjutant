@@ -1,7 +1,8 @@
 namespace Adjutant.Core.Security;
 
 /// <summary>
-/// Tracks the identities that have signed in to the admin console.
+/// Tracks the console users: the identities that have signed in, and the role and state of
+/// each address on the allow-list.
 /// </summary>
 public interface IAdminUserStore
 {
@@ -21,11 +22,59 @@ public interface IAdminUserStore
     AdminUser? Find(string? email);
 
     /// <summary>
-    /// Records a successful provider authentication and enforces subject binding. A
-    /// <see cref="AdminSignInResult.SubjectMismatch"/> result means the sign-in must be refused.
+    /// Records a successful provider authentication and enforces the binding of the subject and
+    /// the authority. A <see cref="AdminSignInResult.SubjectMismatch"/> or
+    /// <see cref="AdminSignInResult.AuthorityMismatch"/> result means the sign-in must be refused.
     /// </summary>
-    AdminSignInResult RecordSignIn(string email, string provider, string? subject);
+    /// <param name="authority">The OIDC authority of the provider now. Null when it is not known.</param>
+    AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null);
 
-    /// <summary>Forgets a user, unbinding their subject. Returns false when unknown.</summary>
+    /// <summary>
+    /// Forgets a user, unbinding their subject. Returns false when unknown. The console does not
+    /// use this: removal from the allow-list keeps the record, so that nobody can bind their own
+    /// identity to the address of a removed user.
+    /// </summary>
     bool Remove(string email);
+
+    /// <summary>
+    /// The role that the server applies to the address. An unknown address is a
+    /// <see cref="UserRole.Member"/>. Does not check <see cref="AdminUser.Enabled"/>.
+    /// </summary>
+    UserRole GetRole(string? email) => Find(email)?.EffectiveRole ?? UserRole.Member;
+
+    /// <summary>False only when an administrator disabled the address.</summary>
+    bool IsEnabled(string? email) => Find(email)?.Enabled ?? true;
+
+    /// <summary>True when the address is an enabled <see cref="UserRole.InstanceAdmin"/>.</summary>
+    bool IsInstanceAdmin(string? email) =>
+        Find(email) is { Enabled: true, EffectiveRole: UserRole.InstanceAdmin };
+
+    /// <summary>
+    /// Sets the role of an address. Writes a record for an address that has not signed in yet,
+    /// so a role can be given before the first sign-in.
+    /// </summary>
+    void SetRole(string email, UserRole role) => throw new NotSupportedException();
+
+    /// <summary>
+    /// Enables or disables an address. Writes a record for an address that has not signed in yet.
+    /// </summary>
+    void SetEnabled(string email, bool enabled) => throw new NotSupportedException();
+
+    /// <summary>
+    /// Applies <paramref name="change"/> to the record of <paramref name="email"/> (a new record
+    /// when there is none), but only when <paramref name="accept"/> accepts the full lists of
+    /// users before and after the change. The check and the write are one step, so a concurrent change
+    /// cannot slip between them. Returns false when the change was refused.
+    /// </summary>
+    bool TryUpdate(string email, Func<AdminUser, AdminUser> change, Func<IReadOnlyList<AdminUser>, IReadOnlyList<AdminUser>, bool> accept) =>
+        throw new NotSupportedException();
+
+    /// <summary>
+    /// The one-time upgrade to roles. On the first start of a version with roles, every address
+    /// on <paramref name="allowedEntries"/>, and every recorded user that the list allows,
+    /// becomes <see cref="UserRole.InstanceAdmin"/>, so the upgrade changes nothing for current
+    /// users. The store then records that the upgrade ran, so later calls do nothing.
+    /// Returns true when this call ran the upgrade.
+    /// </summary>
+    bool MigrateRoles(IEnumerable<string> allowedEntries) => false;
 }

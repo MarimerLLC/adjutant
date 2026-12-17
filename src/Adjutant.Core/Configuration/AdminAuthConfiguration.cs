@@ -19,9 +19,11 @@ public class AdminAuthConfiguration
     /// <summary>
     /// Whether the admin token may be used as a password on the console login page.
     ///
-    /// Null (the default) resolves to true until the server has recorded a successful OIDC admin
-    /// sign-in, and false from then on. Configuring a provider is not enough: a provider saved
-    /// with a mistake would otherwise remove the only way back into the console to fix it. Set
+    /// Null (the default) resolves to true while the server has no reachable instance
+    /// administrator (see <see cref="HasReachableInstanceAdmin"/>), and false while it has one.
+    /// A member's sign-in does not turn it off: a member cannot manage the server. Configuring a
+    /// provider is not enough: a provider saved with a mistake would otherwise remove the only
+    /// way back into the console to fix it. Set
     /// explicitly to override — <c>true</c> to keep it after a provider sign-in has worked,
     /// <c>false</c> to remove it before one has.
     /// </summary>
@@ -45,22 +47,70 @@ public class AdminAuthConfiguration
     /// <summary>
     /// Resolves the tri-state <see cref="AllowTokenLogin"/>. Automatic resolution keeps the token
     /// while no provider is configured (a fresh server, or every provider removed later) and
-    /// while none of the configured ones has completed a sign-in yet.
+    /// while no instance administrator can sign in with one of them.
     /// </summary>
     /// <param name="oidcSignInRecorded">
-    /// Whether anyone has completed an OIDC admin sign-in, through a provider that is still
-    /// configured, that passed the allow-list or the claim code. See
-    /// <see cref="IsTokenLoginAllowed(IAdminUserStore)"/>.
+    /// Whether an instance administrator can sign in with a configured provider. See
+    /// <see cref="HasReachableInstanceAdmin"/> and <see cref="IsTokenLoginAllowed(IAdminUserStore)"/>.
     /// </param>
     public bool IsTokenLoginAllowed(bool oidcSignInRecorded) =>
         AllowTokenLogin ?? (!oidcSignInRecorded || !ConfiguredProviderSchemes().Any());
 
     /// <summary>
-    /// <see cref="IsTokenLoginAllowed(bool)"/> with the sign-in history read from
-    /// <paramref name="users"/>, counting only sign-ins through currently configured providers.
+    /// <see cref="IsTokenLoginAllowed(bool)"/> for the users in <paramref name="users"/>: the
+    /// token stays while no instance administrator can sign in with a provider.
     /// </summary>
     public bool IsTokenLoginAllowed(IAdminUserStore users) =>
-        IsTokenLoginAllowed(users.HasRecordedSignIn(ConfiguredProviderSchemes()));
+        IsTokenLoginAllowed(HasReachableInstanceAdmin(users.List()));
+
+    /// <summary>
+    /// True when at least one user is a reachable instance administrator: enabled, an instance
+    /// administrator, still on the allow-list, and signed in before through a provider that is
+    /// configured now. Such a user can always get back into the console without the token.
+    /// </summary>
+    /// <param name="users">The users to count, for example the list after a planned change.</param>
+    /// <param name="allowedEntries">The allow-list to use; <see cref="AllowedEmails"/> when null.</param>
+    /// <param name="providerSchemes">The configured providers to use; the current ones when null.</param>
+    public bool HasReachableInstanceAdmin(
+        IEnumerable<AdminUser> users,
+        IReadOnlyCollection<string>? allowedEntries = null,
+        IEnumerable<string>? providerSchemes = null)
+    {
+        var entries = allowedEntries ?? AllowedEmails;
+        var schemes = (providerSchemes ?? ConfiguredProviderSchemes()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return users.Any(user =>
+            user is { Enabled: true, EffectiveRole: UserRole.InstanceAdmin, HasSignedIn: true } &&
+            schemes.Contains(user.Provider) &&
+            AdminEmailAllowList.IsAllowed(user.Email, entries));
+    }
+
+    /// <summary>
+    /// True when at least one enabled instance administrator is on the allow-list, whether or not
+    /// they have signed in yet or can sign in with a configured provider. While one exists, no
+    /// new user is promoted automatically: the administrator can sign in (or use the admin
+    /// token) and give roles. Compare <see cref="HasReachableInstanceAdmin"/>, which decides only
+    /// whether the token is still needed.
+    /// </summary>
+    public bool HasListedInstanceAdmin(IEnumerable<AdminUser> users) =>
+        users.Any(user =>
+            user is { Enabled: true, EffectiveRole: UserRole.InstanceAdmin } &&
+            AdminEmailAllowList.IsAllowed(user.Email, AllowedEmails));
+
+    /// <summary>
+    /// True when the change would leave the console with no way in: token login is off (set to
+    /// false; automatic mode turns the token back on) and no instance administrator is reachable
+    /// after the change.
+    /// </summary>
+    /// <param name="usersAfter">The users as they will be after the change.</param>
+    public bool LocksOut(
+        IEnumerable<AdminUser> usersAfter,
+        IReadOnlyCollection<string>? allowedEntriesAfter = null,
+        bool? allowTokenLoginAfter = null,
+        IEnumerable<string>? providerSchemesAfter = null)
+    {
+        var tokenLogin = allowTokenLoginAfter ?? AllowTokenLogin;
+        return tokenLogin == false && !HasReachableInstanceAdmin(usersAfter, allowedEntriesAfter, providerSchemesAfter);
+    }
 }
 
 /// <summary>

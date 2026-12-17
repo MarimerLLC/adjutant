@@ -9,13 +9,21 @@ Adjutant exposes tools through the Model Context Protocol (MCP) that AI assistan
 ### Account Management
 
 #### `list_accounts`
-List the enabled accounts within the credential's scope, with what each one allows. Disabled
+List the active accounts within the credential's scope, with what each one allows. Inactive
 accounts are left out, matching the fan-out tools, which never query them. `includeDisabled`
 only adds accounts within the same scope.
 
 **Parameters**:
-- `includeDisabled` (default: false): Also list disabled accounts. Every entry carries `enabled`,
-  so the two can be told apart.
+- `includeDisabled` (default: false): Also list inactive accounts. Every entry carries `enabled`
+  (true only for an active account) and `status`, which says why an account is off:
+
+| `status` | Meaning | Who can fix it |
+|---|---|---|
+| `active` | The account can be used. | |
+| `disabled` | Its owner turned it off. | The owner, in the console |
+| `disabledByAdministrator` | An instance administrator turned it off. | Only an instance administrator |
+| `providerUnavailable` | Its provider record is missing, disabled or does not fit the account. | An instance administrator, on **Providers**, or the owner, with another record |
+| `ownerDisabled` | An administrator disabled its owner. | An instance administrator, on **Users** |
 
 **Returns**:
 ```json
@@ -27,6 +35,7 @@ only adds accounts within the same scope.
       "displayName": "Work Account",
       "domains": ["example.com"],
       "enabled": true,
+      "status": "active",
       "capabilities": [
         { "name": "calendar", "readOnly": false },
         { "name": "email", "readOnly": true }
@@ -88,14 +97,23 @@ Smart routing (`send_email`, `create_event`, `create_contact`, `delete_event`,
 `respond_to_event`) only ever selects enabled accounts that permit the operation.
 
 An HTTP credential's [account scope](security.md#mcp-account-scoping) applies before account
-permissions. Naming an excluded account returns an authorization error. Fan-out and smart
-routing skip excluded accounts.
+permissions. Naming one of the caller's own accounts that the credential excludes returns an
+authorization error (`This credential is not authorized for account '<id>'.`). Naming an account
+that belongs to another user, or a legacy shared account that the caller cannot reach, returns
+`Account '<id>' not found`, as for an unknown account. Fan-out and smart routing skip both.
 
-A **disabled** account can't be used by any tool. Naming it with `accountId` fails with
-`Account '<id>' is disabled. ...`; in a `bulk_*` tool only the items on that account fail. It is
-also left out of `list_accounts` (unless `includeDisabled` is true), every fan-out and smart routing.
-Its credentials are switched off too: a JSON calendar on OneDrive that borrows them through
-`authAccountId` can't read its files while the account is disabled. Its reads fail with
+An **inactive** account (see the `status` values above) can't be used by any tool. Naming it with
+`accountId` fails with an error for its reason; in a `bulk_*` tool only the items on that account
+fail:
+
+- `disabled`: `Account '<id>' is disabled. ...`
+- `disabledByAdministrator`: `Account '<id>' was disabled by an administrator of this server. Only an administrator can enable it again. ...`
+- `providerUnavailable`: `Account '<id>' cannot be used because its provider is unavailable ...`
+- `ownerDisabled`: `Account '<id>' cannot be used because an administrator disabled its owner.`
+
+An inactive account is also left out of `list_accounts` (unless `includeDisabled` is true), every
+fan-out and smart routing. Its credentials are switched off too: a JSON calendar on OneDrive that
+borrows them through `authAccountId` can't read its files while the account is inactive. Its reads fail with
 `Account '<json-id>' gets its OneDrive credentials from '<id>', which is disabled. ...`, which a
 fan-out reports as that JSON account's `warnings` entry.
 

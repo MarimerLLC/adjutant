@@ -31,6 +31,20 @@ public interface IAccountConfigurationService
     Task UpdateAccountAsync(AccountInfo account, CancellationToken ct = default);
 
     /// <summary>
+    /// Sets or clears the instance administrator's disable (<see cref="AccountInfo.AdminDisabled"/>).
+    /// <paramref name="actorId"/> is the audit ID of the administrator, never an email address.
+    /// Throws if not found.
+    /// </summary>
+    Task SetAdminDisabledAsync(string accountId, bool disabled, string? actorId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Gives an account in the legacy shared scope (no owner) to <paramref name="owner"/>.
+    /// Throws if not found, or when the account already has an owner: an owned account is never
+    /// given to another user.
+    /// </summary>
+    Task AssignOwnerAsync(string accountId, string owner, CancellationToken ct = default);
+
+    /// <summary>
     /// Removes an account from the config file. Optionally clears cached credentials.
     /// Throws if not found.
     /// </summary>

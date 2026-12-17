@@ -58,8 +58,10 @@ public static class AdminCookieOptions
 
         options.LoginPath = AdminSignInProcessor.LoginPath;
         options.LogoutPath = "/admin/auth/logout";
-        options.AccessDeniedPath = AdminSignInProcessor.LoginPathWithError("notallowed");
+        // A signed-in member who opens an administrator's page. Not the login page: the person
+        // is signed in, only the page is not theirs.
+        options.AccessDeniedPath = ConsolePolicies.DeniedPath;
 
-        options.Events.OnValidatePrincipal = AdminSessionPolicy.ValidateTokenSessionAsync;
+        options.Events.OnValidatePrincipal = AdminSessionPolicy.ValidateSessionAsync;
     }
 }

@@ -38,18 +38,28 @@ public sealed class McpApiKeyHandler : AuthenticationHandler<AuthenticationSchem
 
     private readonly IMcpKeyStore _keyStore;
     private readonly IOptionsMonitor<AdminAuthConfiguration> _adminAuth;
+    private readonly IAdminUserStore _users;
 
     public McpApiKeyHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,
         ILoggerFactory loggerFactory,
         UrlEncoder encoder,
         IMcpKeyStore keyStore,
-        IOptionsMonitor<AdminAuthConfiguration> adminAuth)
+        IOptionsMonitor<AdminAuthConfiguration> adminAuth,
+        IAdminUserStore users)
         : base(options, loggerFactory, encoder)
     {
         _keyStore = keyStore;
         _adminAuth = adminAuth;
+        _users = users;
     }
+
+    /// <summary>
+    /// True when the owner of a key may still use it: a key without an owner, or an owner who is
+    /// on the allow-list and not disabled by an administrator.
+    /// </summary>
+    public static bool IsOwnerAllowed(string? owner, AdminAuthConfiguration config, IAdminUserStore users) =>
+        owner is null || (AdminEmailAllowList.IsAllowed(owner, config.AllowedEmails) && users.IsEnabled(owner));
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -62,10 +72,10 @@ public sealed class McpApiKeyHandler : AuthenticationHandler<AuthenticationSchem
 
         // The owner is checked inside Validate, so a refused key is not marked as used.
         string? refusedKeyId = null;
-        var allowedEmails = _adminAuth.CurrentValue.AllowedEmails;
+        var config = _adminAuth.CurrentValue;
         var key = _keyStore.Validate(presented, candidate =>
         {
-            if (candidate.Owner is null || AdminEmailAllowList.IsAllowed(candidate.Owner, allowedEmails))
+            if (IsOwnerAllowed(candidate.Owner, config, _users))
                 return true;
             refusedKeyId = candidate.Id;
             return false;
@@ -76,7 +86,7 @@ public sealed class McpApiKeyHandler : AuthenticationHandler<AuthenticationSchem
             {
                 // The owner's email is personal data; the key ID identifies the key.
                 Logger.LogWarning(
-                    "Rejected MCP request with API key {KeyId}: the key owner is no longer allowed. Path={Path} RemoteIp={RemoteIp}",
+                    "Rejected MCP request with API key {KeyId}: the key owner is no longer allowed or is disabled. Path={Path} RemoteIp={RemoteIp}",
                     refusedKeyId, Request.Path, Context.Connection.RemoteIpAddress);
             }
             else

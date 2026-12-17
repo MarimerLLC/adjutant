@@ -7,8 +7,11 @@
 @using Adjutant.Core.Services
 @using Adjutant.HttpServer.BlazorAdmin
 @inject IAccountConfigurationService ConfigService
+@inject IProviderConfigurationService ProviderService
 @inject NavigationManager Navigation
 @inject PasswordProtector PasswordProtector
+@inject ConsoleAccess Access
+@inject AuthenticationStateProvider AuthState
 
 <h1 class="mb-4">
     <i class="bi bi-pencil me-2"></i>Edit Account
@@ -35,6 +38,15 @@ else if (_model is not null)
         <span class="badge bg-info text-dark ms-2">@_model.Provider</span>
     </div>
 
+    @if (_adminDisabled)
+    {
+        <div class="alert alert-dark">
+            <i class="bi bi-slash-circle me-1"></i>
+            An instance administrator disabled this account. MCP tools cannot use it, and only an
+            instance administrator can enable it again (on <strong>All accounts</strong>).
+        </div>
+    }
+
     @if (_error is not null)
     {
         <div class="alert alert-danger">
@@ -58,9 +70,14 @@ else if (_model is not null)
             <ValidationMessage For="() => _model.DisplayName" />
         </div>
 
+        <ProviderRecordPicker Records="_records" Model="_model" OnChanged="OnProviderRecordChanged" AllowInline="@(!_isMember)" />
+
         @* Provider-specific fields *@
         @switch (_model.Provider.ToLowerInvariant())
         {
+            case "microsoft365" or "outlook.com" or "google" when _model.UsesProviderRecord:
+                break;
+
             case "microsoft365":
                 <div class="row">
                     <div class="col-md-6 mb-3">
@@ -98,7 +115,9 @@ else if (_model is not null)
                     </div>
                     <div class="col-md-6 mb-3">
                         <label class="form-label">Client Secret</label>
-                        <InputText class="form-control" type="password" @bind-Value="_model.ClientSecret" />
+                        <InputText class="form-control" type="password" autocomplete="new-password"
+                                   placeholder="@(_model.HasStoredSecret ? "Stored. Leave empty to keep it." : "")"
+                                   @bind-Value="_model.ClientSecret" />
                     </div>
                 </div>
                 break;
@@ -121,7 +140,8 @@ else if (_model is not null)
                 <div class="mb-3">
                     <label class="form-label">Source</label>
                     <InputSelect class="form-select" @bind-Value="_model.JsonSource">
-                        <option value="local">Local file path</option>
+                        @* Only an instance administrator can read local files (the server checks it too). *@
+                        <option value="local" disabled="@_isMember">Local file path@(_isMember ? " (administrator only)" : "")</option>
                         <option value="onedrive">OneDrive via Microsoft Graph</option>
                     </InputSelect>
                 </div>
@@ -219,22 +239,34 @@ else if (_model is not null)
                     </div>
                 </div>
                 <div class="row">
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label">IMAP Host</label>
-                        <InputText class="form-control" @bind-Value="_model.ImapHost" />
-                    </div>
-                    <div class="col-md-2 mb-3">
-                        <label class="form-label">IMAP Port</label>
-                        <InputNumber class="form-control" @bind-Value="_model.ImapPort" />
-                    </div>
-                    <div class="col-md-3 mb-3">
-                        <label class="form-label">SMTP Host</label>
-                        <InputText class="form-control" @bind-Value="_model.SmtpHost" />
-                    </div>
-                    <div class="col-md-1 mb-3">
-                        <label class="form-label">Port</label>
-                        <InputNumber class="form-control" @bind-Value="_model.SmtpPort" />
-                    </div>
+                    @if (!_model.IsSetByProvider("imapHost"))
+                    {
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">IMAP Host</label>
+                            <InputText class="form-control" @bind-Value="_model.ImapHost" />
+                        </div>
+                    }
+                    @if (!_model.IsSetByProvider("imapPort"))
+                    {
+                        <div class="col-md-2 mb-3">
+                            <label class="form-label">IMAP Port</label>
+                            <InputNumber class="form-control" @bind-Value="_model.ImapPort" />
+                        </div>
+                    }
+                    @if (!_model.IsSetByProvider("smtpHost"))
+                    {
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label">SMTP Host</label>
+                            <InputText class="form-control" @bind-Value="_model.SmtpHost" />
+                        </div>
+                    }
+                    @if (!_model.IsSetByProvider("smtpPort"))
+                    {
+                        <div class="col-md-1 mb-3">
+                            <label class="form-label">Port</label>
+                            <InputNumber class="form-control" @bind-Value="_model.SmtpPort" />
+                        </div>
+                    }
                 </div>
                 <details class="mb-3">
                     <summary class="text-muted small mb-2">Advanced — folder names</summary>
@@ -266,16 +298,19 @@ else if (_model is not null)
 
             case "dav" or "caldav" or "carddav":
                 <div class="row">
-                    <div class="col-md-4 mb-3">
-                        <label class="form-label">Preset</label>
-                        <InputSelect class="form-select" @bind-Value="_model.DavPreset" @bind-Value:after="OnDavPresetChanged">
-                            <option value="icloud">iCloud</option>
-                            <option value="icloud-cn">iCloud (China)</option>
-                            <option value="fastmail">Fastmail</option>
-                            <option value="nextcloud">Nextcloud</option>
-                            <option value="generic">Custom / Generic</option>
-                        </InputSelect>
-                    </div>
+                    @if (!_model.UsesProviderRecord)
+                    {
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Preset</label>
+                            <InputSelect class="form-select" @bind-Value="_model.DavPreset" @bind-Value:after="OnDavPresetChanged">
+                                <option value="icloud">iCloud</option>
+                                <option value="icloud-cn">iCloud (China)</option>
+                                <option value="fastmail">Fastmail</option>
+                                <option value="nextcloud">Nextcloud</option>
+                                <option value="generic">Custom / Generic</option>
+                            </InputSelect>
+                        </div>
+                    }
                     <div class="col-md-4 mb-3">
                         <label class="form-label">Username</label>
                         <InputText class="form-control" @bind-Value="_model.Username" placeholder="@GetDavUsernamePlaceholder(_model.DavPreset)" />
@@ -305,19 +340,25 @@ else if (_model is not null)
                     </div>
                 </div>
                 <div class="row">
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label">CalDAV URL</label>
-                        <InputText class="form-control" @bind-Value="_model.CalDavUrl" placeholder="@GetDavCalDavPlaceholder(_model.DavPreset)" />
-                    </div>
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label">CardDAV URL</label>
-                        <InputText class="form-control" @bind-Value="_model.CardDavUrl" placeholder="@GetDavCardDavPlaceholder(_model.DavPreset)" />
-                    </div>
+                    @if (!_model.IsDavUrlSetByProvider("caldavUrl"))
+                    {
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">CalDAV URL</label>
+                            <InputText class="form-control" @bind-Value="_model.CalDavUrl" placeholder="@GetDavCalDavPlaceholder(_model.DavPreset)" />
+                        </div>
+                    }
+                    @if (!_model.IsDavUrlSetByProvider("carddavUrl"))
+                    {
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">CardDAV URL</label>
+                            <InputText class="form-control" @bind-Value="_model.CardDavUrl" placeholder="@GetDavCardDavPlaceholder(_model.DavPreset)" />
+                        </div>
+                    }
                 </div>
                 break;
 
             case var p when Adjutant.Core.Providers.ExchangeEwsProviderService.IsExchangeAccountType(p):
-                <ExchangeAccountFields Model="_model" />
+                <ExchangeAccountFields Model="_model" ShowEwsUrl="@(!_model.IsSetByProvider("ewsUrl"))" />
                 break;
         }
 
@@ -390,6 +431,12 @@ else if (_model is not null)
     private bool _submitting;
     private List<AccountInfo> _microsoftAccounts = [];
     private IReadOnlyList<AccountInfo> _borrowers = [];
+    private List<ProviderDefinition> _records = [];
+    private string? _storedProviderId;
+    private bool _adminDisabled;
+
+    /// <summary>True for a member: provider records only, and no local JSON files.</summary>
+    private bool _isMember = true;
 
     protected override async Task OnInitializedAsync()
     {
@@ -402,7 +449,12 @@ else if (_model is not null)
 
         try
         {
-            var account = await ConfigService.GetAccountFromConfigAsync(AccountId);
+            // Only the owner (or, for a legacy account, an instance administrator) edits an
+            // account. Another user's account looks the same as an unknown ID.
+            var actor = await Access.ResolveAsync(AuthState);
+            _isMember = !ConsoleAccess.IsInstanceAdmin(actor);
+            var lookup = await Access.FindAccountAsync(actor, AccountId, ConsoleAccountAction.Edit);
+            var account = lookup.Allowed ? lookup.Account : null;
             if (account is null)
             {
                 _loadError = $"Account '{AccountId}' not found.";
@@ -410,7 +462,10 @@ else if (_model is not null)
             else
             {
                 _model = EditAccountFormModel.FromAccountInfo(account, PasswordProtector);
+                _storedProviderId = account.ProviderId;
+                _adminDisabled = account.AdminDisabled;
                 await LoadMicrosoftAccountsAsync(account);
+                await LoadProviderRecordsAsync(account);
             }
         }
         catch (Exception ex)
@@ -440,6 +495,31 @@ else if (_model is not null)
         }
     }
 
+    /// <summary>
+    /// Loads the records that the account can use: the enabled ones of its type, and the one it
+    /// already uses (also when that one is disabled).
+    /// </summary>
+    private async Task LoadProviderRecordsAsync(AccountInfo account)
+    {
+        try
+        {
+            var all = await ProviderService.GetAllProvidersAsync();
+            _records = all
+                .Where(r => ProviderTypes.AreSame(r.Type, account.Provider) && r.OrganizationId == account.OrganizationId)
+                .Where(r => r.Enabled || string.Equals(r.Id, account.ProviderId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (_model is not null && account.ProviderId is not null)
+                _model.SelectedProvider = _records.FirstOrDefault(r =>
+                    string.Equals(r.Id, account.ProviderId, StringComparison.OrdinalIgnoreCase));
+        }
+        catch
+        {
+            // Non-critical: without records, the form shows the settings it has.
+        }
+    }
+
+    private void OnProviderRecordChanged(ProviderDefinition? record) => _model?.SelectProviderRecord(record);
+
     private async Task HandleSubmit()
     {
         if (_model is null) return;
@@ -450,10 +530,26 @@ else if (_model is not null)
 
         try
         {
+            var actor = await Access.ResolveAsync(AuthState);
+            _isMember = !ConsoleAccess.IsInstanceAdmin(actor);
+            if (!(await Access.FindAccountAsync(actor, _model.Id, ConsoleAccountAction.Edit)).Allowed)
+            {
+                _error = $"Account '{_model.Id}' not found.";
+                return;
+            }
+
             var accountInfo = _model.ToAccountInfo(PasswordProtector);
 
-            var (cfgValid, cfgError) = AccountValidation.ValidateProviderConfig(accountInfo.Provider, accountInfo.ProviderConfig);
+            var keepsRecord = string.Equals(_storedProviderId, accountInfo.ProviderId, StringComparison.OrdinalIgnoreCase);
+            var (cfgValid, cfgError) = AccountValidation.ValidateAccountWithProvider(
+                accountInfo, _model.SelectedProvider, allowDisabled: keepsRecord);
             if (!cfgValid) { _error = cfgError; return; }
+
+            if (ConsoleAccess.CheckAccountSettings(actor, accountInfo, _model.SelectedProvider, keepsRecord) is { } settingsError)
+            {
+                _error = settingsError;
+                return;
+            }
 
             await ConfigService.UpdateAccountAsync(accountInfo);
             _success = true;

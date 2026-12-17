@@ -18,8 +18,11 @@ The provider also accepts the aliases `ews`, `exchange-ews` and `on-prem-exchang
 
 You need three values: the EWS URL, a username and a password.
 
-- **Admin UI** (HTTP server): **Add Account** → **Exchange (on-premises)**, then fill in the EWS
-  URL, username and password. Edit the account later from its card on the dashboard.
+- **Admin UI** (HTTP server): **Add account** → **Exchange (on-premises)**, then fill in the EWS
+  URL, username and password. Edit the account later from its card on **My accounts**. If an
+  instance administrator set up an Exchange provider record, choose it under **Provider**: the
+  record supplies the EWS URL, and you enter only the username and password. A member must choose
+  a record. See [Provider records](configuration.md#provider-records).
 - **CLI**: `Adjutant.Cli add-exchange-account` prompts for the same values, offers to check the
   connection before saving, and writes the account to `appsettings.json`.
 

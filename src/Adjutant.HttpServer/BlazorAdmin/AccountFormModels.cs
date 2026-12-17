@@ -35,6 +35,55 @@ public abstract class AccountFormBase
     public bool ContactsRead { get; set; } = true;
     public bool ContactsWrite { get; set; } = true;
 
+    /// <summary>
+    /// The provider record that the account uses, or empty when the provider settings are
+    /// entered in the form.
+    /// </summary>
+    public string ProviderId { get; set; } = "";
+
+    /// <summary>
+    /// The record that <see cref="ProviderId"/> names. The page sets it when the choice changes.
+    /// While it is set, the form hides the fields that the record supplies and stores only the
+    /// account's own values.
+    /// </summary>
+    public ProviderDefinition? SelectedProvider { get; set; }
+
+    public bool UsesProviderRecord => SelectedProvider is not null;
+
+    /// <summary>True when the selected record sets <paramref name="key"/>, so the form hides that field.</summary>
+    public bool IsSetByProvider(string key) =>
+        SelectedProvider is not null &&
+        SelectedProvider.Settings.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
+
+    /// <summary>
+    /// True when the selected DAV record fixes the service URL for <paramref name="key"/>
+    /// (<c>caldavUrl</c> or <c>carddavUrl</c>), by the URL itself or by a preset with fixed endpoints.
+    /// </summary>
+    public bool IsDavUrlSetByProvider(string key)
+    {
+        if (SelectedProvider is null)
+            return false;
+        var settings = new Dictionary<string, string>(SelectedProvider.Settings, StringComparer.OrdinalIgnoreCase);
+        if (settings.ContainsKey("preset"))
+            DavHostPolicy.ApplyPreset(null, settings);
+        return settings.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
+    }
+
+    /// <summary>
+    /// The account with the selected record merged in, as the registry will load it. Used to
+    /// validate the form and to decide which permission toggles apply.
+    /// </summary>
+    public AccountInfo ToEffectiveAccountInfo(PasswordProtector? passwordProtector = null)
+    {
+        var account = ToAccountInfo(passwordProtector);
+        return SelectedProvider is null
+            ? account
+            : account.WithProviderConfig(EffectiveProviderConfig.Merge(account.ProviderConfig, SelectedProvider, out _));
+    }
+
+    /// <summary>The stored ProviderId: null when the form has none.</summary>
+    protected string? StoredProviderId => string.IsNullOrWhiteSpace(ProviderId) ? null : ProviderId.Trim();
+
     public List<string> ParseDomains() =>
         Domains.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
@@ -69,7 +118,7 @@ public abstract class AccountFormBase
     /// Toggles for capabilities the provider lacks are hidden rather than shown as dead controls.
     /// </summary>
     public IReadOnlyList<AccountCapability> ProviderCapabilities() =>
-        AccountCapabilities.GetProviderCapabilities(ToAccountInfo());
+        AccountCapabilities.GetProviderCapabilities(ToEffectiveAccountInfo());
 
     /// <summary>True when the provider offers the capability at all.</summary>
     public bool Supports(string capability) =>
@@ -141,6 +190,32 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
         CardDavUrl = config.GetValueOrDefault("carddavUrl", "");
     }
 
+    /// <summary>
+    /// Sets <see cref="SelectedProvider"/> and clears the host fields that the form filled with
+    /// defaults, so a default host never goes to a record that does not allow it. The user
+    /// enters a host only when the record does not set one.
+    /// </summary>
+    public void SelectProviderRecord(ProviderDefinition? provider)
+    {
+        SelectedProvider = provider;
+        ProviderId = provider?.Id ?? "";
+        if (provider is null)
+            return;
+
+        switch (ProviderTypes.Normalize(Provider))
+        {
+            case ProviderTypes.Imap:
+                ImapHost = "";
+                SmtpHost = "";
+                break;
+            case ProviderTypes.Dav:
+                DavPreset = provider.Settings.GetValueOrDefault("preset") ?? DavHostPolicy.PresetGeneric;
+                CalDavUrl = "";
+                CardDavUrl = "";
+                break;
+        }
+    }
+
     public string DavPreset { get; set; } = DavHostPolicy.PresetIcloud;
     public string CalDavUrl { get; set; } = "";
     public string CardDavUrl { get; set; } = "";
@@ -150,6 +225,11 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
     public override AccountInfo ToAccountInfo(PasswordProtector? passwordProtector = null)
     {
         var providerConfig = BuildProviderConfig(passwordProtector);
+
+        // With a record, the new account stores only its own values.
+        if (SelectedProvider is not null)
+            providerConfig = EffectiveProviderConfig.AccountOnly(providerConfig, SelectedProvider);
+
         return new AccountInfo
         {
             Id = Id,
@@ -157,6 +237,7 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
             OrganizationId = OrganizationId,
             DisplayName = DisplayName,
             Provider = Provider,
+            ProviderId = StoredProviderId,
             Domains = ParseDomains(),
             Enabled = Enabled,
             Priority = Priority,
@@ -313,7 +394,14 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
     public string ClientId { get; set; } = "";
 
     // Google
+    /// <summary>
+    /// A new client secret. The form never loads the stored secret. An empty field keeps the
+    /// stored secret.
+    /// </summary>
     public string ClientSecret { get; set; } = "";
+
+    /// <summary>True when the account has a stored client secret.</summary>
+    public bool HasStoredSecret { get; private set; }
 
     // ICS
     public string IcsUrl { get; set; } = "";
@@ -359,6 +447,9 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
     public bool EnableCalendar { get; set; } = true;
     public bool EnableContacts { get; set; } = true;
 
+    // The ProviderConfig as stored, before the form changed it.
+    private Dictionary<string, string> _storedConfig = new(StringComparer.OrdinalIgnoreCase);
+
     // Discovery overrides aren't on the form. They are carried through an edit unless the
     // connection they were discovered for (preset, username, service URL) changes.
     private string _calendarHomeSet = "";
@@ -389,9 +480,11 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
             OrganizationId = account.OrganizationId,
             DisplayName = account.DisplayName,
             Provider = account.Provider,
+            ProviderId = account.ProviderId ?? "",
             Domains = string.Join(", ", account.Domains),
             Enabled = account.Enabled,
-            Priority = account.Priority
+            Priority = account.Priority,
+            _storedConfig = new Dictionary<string, string>(account.ProviderConfig, StringComparer.OrdinalIgnoreCase)
         };
 
         model.LoadPermissions(account.Permissions);
@@ -407,7 +500,8 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
                 break;
             case "google":
                 model.ClientId = GetConfigValue(config, "ClientId");
-                model.ClientSecret = GetConfigValue(config, "ClientSecret");
+                // Do not put the stored secret into the form. The browser must not receive it.
+                model.HasStoredSecret = GetConfigValue(config, "ClientSecret").Length > 0;
                 break;
             case "ics":
                 model.IcsUrl = GetConfigValue(config, "IcsUrl");
@@ -489,6 +583,10 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
 
     public override AccountInfo ToAccountInfo(PasswordProtector? passwordProtector = null)
     {
+        var providerConfig = BuildProviderConfig(passwordProtector);
+        if (SelectedProvider is not null)
+            providerConfig = KeepStoredProviderSettings(EffectiveProviderConfig.AccountOnly(providerConfig, SelectedProvider));
+
         return new AccountInfo
         {
             Id = Id,
@@ -496,12 +594,38 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
             OrganizationId = OrganizationId,
             DisplayName = DisplayName,
             Provider = Provider,
+            ProviderId = StoredProviderId,
             Domains = ParseDomains(),
             Enabled = Enabled,
             Priority = Priority,
             Permissions = ToPermissions(),
-            ProviderConfig = BuildProviderConfig(passwordProtector)
+            ProviderConfig = providerConfig
         };
+    }
+
+    /// <summary>
+    /// Sets <see cref="SelectedProvider"/>. The fields keep their loaded values: the record's
+    /// values win where it sets a key, and the form hides those fields.
+    /// </summary>
+    public void SelectProviderRecord(ProviderDefinition? provider)
+    {
+        SelectedProvider = provider;
+        ProviderId = provider?.Id ?? "";
+    }
+
+    /// <summary>
+    /// Adds back the stored provider-level settings (for example the inline client ID that the
+    /// upgrade to provider records kept). The record overrides them, but an older version that
+    /// does not know provider records still reads them after a downgrade.
+    /// </summary>
+    private Dictionary<string, string> KeepStoredProviderSettings(Dictionary<string, string> accountOwn)
+    {
+        foreach (var (key, value) in _storedConfig)
+        {
+            if (!accountOwn.ContainsKey(key) && (IsSetByProvider(key) || !EffectiveProviderConfig.IsAccountKey(Provider, key)))
+                accountOwn[key] = value;
+        }
+        return accountOwn;
     }
 
     private Dictionary<string, string> BuildProviderConfig(PasswordProtector? passwordProtector) => Provider.ToLowerInvariant() switch
@@ -519,7 +643,9 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
         "google" => new()
         {
             ["ClientId"] = ClientId,
-            ["ClientSecret"] = ClientSecret
+            ["ClientSecret"] = string.IsNullOrWhiteSpace(ClientSecret)
+                ? _storedConfig.GetValueOrDefault("ClientSecret", "")
+                : ClientSecret.Trim()
         },
         "ics" => new()
         {

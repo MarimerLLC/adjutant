@@ -1,0 +1,275 @@
+@page "/admin/ui/providers/add"
+@page "/admin/ui/providers/{ProviderId}/edit"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = ConsolePolicies.InstanceAdmin)]
+@using Adjutant.Auth
+@using Adjutant.Core.Models
+@using Adjutant.HttpServer.BlazorAdmin
+@inject IProviderConfigurationService ProviderService
+@inject NavigationManager Navigation
+@inject ConsoleAccess Access
+@inject ConsoleAudit Audit
+@inject AuthenticationStateProvider AuthState
+
+<h1 class="mb-4">
+    <i class="bi bi-diagram-3 me-2"></i>@(IsNew ? "Add provider" : "Edit provider")
+</h1>
+
+@if (_loadError is not null)
+{
+    <div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-1"></i> @_loadError</div>
+}
+else if (_model is not null)
+{
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-1"></i> @_error</div>
+    }
+
+    <EditForm Model="_model" OnValidSubmit="HandleSubmit" FormName="providerRecord">
+        <DataAnnotationsValidator />
+
+        <div class="row">
+            <div class="col-md-4 mb-3">
+                <label class="form-label">Type</label>
+                @if (IsNew)
+                {
+                    <InputSelect class="form-select" @bind-Value="_model.Type">
+                        @foreach (var type in ProviderTypes.All)
+                        {
+                            <option value="@type">@ProviderFormModel.TypeDisplayName(type)</option>
+                        }
+                    </InputSelect>
+                }
+                else
+                {
+                    <input class="form-control" value="@ProviderFormModel.TypeDisplayName(_model.Type)" disabled />
+                    <div class="form-text">The type cannot change. Create a new record instead.</div>
+                }
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label">Record ID</label>
+                <InputText class="form-control" @bind-Value="_model.Id" disabled="@(!IsNew)" placeholder="e.g., contoso-m365" />
+                <ValidationMessage For="() => _model.Id" />
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label">Display name</label>
+                <InputText class="form-control" @bind-Value="_model.DisplayName" placeholder="e.g., Contoso Microsoft 365" />
+                <ValidationMessage For="() => _model.DisplayName" />
+            </div>
+        </div>
+
+        @switch (_model.NormalizedType)
+        {
+            case ProviderTypes.Microsoft365 or ProviderTypes.OutlookCom:
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Tenant ID</label>
+                        <InputText class="form-control" @bind-Value="_model.TenantId"
+                                   placeholder="@(_model.NormalizedType == ProviderTypes.OutlookCom ? "consumers or common" : "Directory (tenant) ID, or common")" />
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Client ID</label>
+                        <InputText class="form-control" @bind-Value="_model.ClientId" placeholder="App registration client ID" />
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Scopes <span class="text-muted">(optional)</span></label>
+                    <InputText class="form-control" @bind-Value="_model.Scopes" placeholder="Comma-separated; empty uses the default scopes" />
+                </div>
+                break;
+
+            case ProviderTypes.Json:
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Tenant ID <span class="text-muted">(optional)</span></label>
+                        <InputText class="form-control" @bind-Value="_model.TenantId" placeholder="For JSON files on OneDrive" />
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Client ID <span class="text-muted">(optional)</span></label>
+                        <InputText class="form-control" @bind-Value="_model.ClientId" placeholder="App registration that reads OneDrive" />
+                    </div>
+                </div>
+                <div class="form-text mb-3">
+                    The Microsoft app registration that accounts of this record use to read their JSON file on
+                    OneDrive. Leave both empty when the accounts borrow another account's sign-in.
+                </div>
+                break;
+
+            case ProviderTypes.Google:
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Client ID</label>
+                        <InputText class="form-control" @bind-Value="_model.ClientId" placeholder="Google Cloud client ID" />
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Client secret</label>
+                        <InputText class="form-control" type="password" autocomplete="new-password" @bind-Value="_model.ClientSecret"
+                                   placeholder="@(_model.HasStoredSecret ? "Stored. Leave empty to keep it." : "Google Cloud client secret")" />
+                        <div class="form-text">Stored encrypted. The console does not show it again.</div>
+                    </div>
+                </div>
+                break;
+
+            case ProviderTypes.Imap:
+                <div class="row">
+                    <div class="col-md-5 mb-3">
+                        <label class="form-label">IMAP host</label>
+                        <InputText class="form-control" @bind-Value="_model.ImapHost" placeholder="imap.example.com" />
+                    </div>
+                    <div class="col-md-1 mb-3">
+                        <label class="form-label">Port</label>
+                        <InputText class="form-control" @bind-Value="_model.ImapPort" placeholder="993" />
+                    </div>
+                    <div class="col-md-5 mb-3">
+                        <label class="form-label">SMTP host</label>
+                        <InputText class="form-control" @bind-Value="_model.SmtpHost" placeholder="smtp.example.com" />
+                    </div>
+                    <div class="col-md-1 mb-3">
+                        <label class="form-label">Port</label>
+                        <InputText class="form-control" @bind-Value="_model.SmtpPort" placeholder="465" />
+                    </div>
+                </div>
+                break;
+
+            case ProviderTypes.Exchange:
+                <div class="mb-3">
+                    <label class="form-label">EWS URL</label>
+                    <InputText class="form-control" @bind-Value="_model.EwsUrl" placeholder="https://mail.example.com/EWS/Exchange.asmx" />
+                </div>
+                break;
+
+            case ProviderTypes.Dav:
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label">Preset</label>
+                        <InputSelect class="form-select" @bind-Value="_model.DavPreset">
+                            @foreach (var (value, label) in ProviderFormModel.DavPresets)
+                            {
+                                <option value="@value">@label</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label">CalDAV URL <span class="text-muted">(optional)</span></label>
+                        <InputText class="form-control" @bind-Value="_model.CalDavUrl" placeholder="https://caldav.example.com/" />
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label">CardDAV URL <span class="text-muted">(optional)</span></label>
+                        <InputText class="form-control" @bind-Value="_model.CardDavUrl" placeholder="https://carddav.example.com/" />
+                    </div>
+                </div>
+                break;
+        }
+
+        @if (_model.IsCredentialOnly)
+        {
+            <div class="mb-3">
+                <label class="form-label">Allowed hosts</label>
+                <InputTextArea class="form-control" rows="3" @bind-Value="_model.AllowedHosts"
+                               placeholder="mail.example.com&#10;*.example.com" />
+                <div class="form-text">
+                    The hosts that a user can enter on an account that uses this record, one per line:
+                    an exact host, or <code>*.example.com</code> for its sub-domains. The hosts that this
+                    record sets above are always allowed. Private network addresses also need
+                    <code>Adjutant:Network:AllowedPrivateHosts</code>.
+                </div>
+            </div>
+        }
+
+        <div class="form-check mb-3">
+            <InputCheckbox class="form-check-input" id="providerEnabled" @bind-Value="_model.Enabled" />
+            <label class="form-check-label" for="providerEnabled">Enabled</label>
+            <div class="form-text">If you disable the record, every account that uses it stops.</div>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary" disabled="@_submitting">
+                <i class="bi bi-check-circle me-1"></i>@(IsNew ? "Create provider" : "Save changes")
+            </button>
+            <a href="/admin/ui/providers" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public string? ProviderId { get; set; }
+
+    private ProviderFormModel? _model;
+    private string? _loadError;
+    private string? _error;
+    private bool _submitting;
+
+    private bool IsNew => string.IsNullOrEmpty(ProviderId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (IsNew)
+        {
+            _model = new ProviderFormModel();
+            return;
+        }
+
+        try
+        {
+            var provider = await ProviderService.GetProviderAsync(ProviderId!);
+            if (provider is null)
+                _loadError = $"Provider record '{ProviderId}' not found.";
+            else
+                _model = ProviderFormModel.FromDefinition(provider);
+        }
+        catch (Exception ex)
+        {
+            _loadError = $"Failed to load provider record: {ex.Message}";
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (_model is null)
+            return;
+
+        _error = null;
+        _submitting = true;
+        try
+        {
+            var definition = _model.ToDefinition();
+            var (valid, error) = AccountValidation.ValidateProviderDefinition(
+                definition, requireSecret: IsNew || !_model.HasStoredSecret);
+            if (!valid)
+            {
+                _error = error;
+                return;
+            }
+
+            // The page policy ran when the page opened; check the live role again before the change.
+            var actor = await Access.ResolveAsync(AuthState);
+            if (!ConsoleAccess.IsInstanceAdmin(actor))
+            {
+                _error = "Only an instance administrator can change provider records.";
+                return;
+            }
+
+            if (IsNew)
+                await ProviderService.AddProviderAsync(definition);
+            else
+                await ProviderService.UpdateProviderAsync(definition);
+            Audit.ProviderChanged(actor!, definition.Id, IsNew ? "added" : "updated");
+
+            Navigation.NavigateTo("/admin/ui/providers");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Unexpected error: {ex.Message}";
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}

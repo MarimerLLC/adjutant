@@ -75,7 +75,7 @@ public sealed class SendEmailTool(
             if (!string.IsNullOrEmpty(recipientDomain))
             {
                 matchingAccounts = ToolGuard.FilterByPermission(
-                    accountRegistry.GetAccountsByDomain(recipientDomain).Where(a => a.Enabled),
+                    accountRegistry.GetAccountsByDomain(recipientDomain).Where(AccountActivity.IsActive),
                     Models.AccountPermission.EmailSend, logger, "send_email");
 
                 if (matchingAccounts.Count == 1)

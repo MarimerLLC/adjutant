@@ -54,16 +54,18 @@ internal static class ToolGuard
     }
 
     /// <summary>
-    /// Resolves an explicitly named account. A disabled account is refused like a missing one:
-    /// the registry still returns it (the admin console needs it), but no tool may use it.
+    /// Resolves an explicitly named account. An inactive account (see <see cref="AccountActivity"/>)
+    /// is refused: the registry still returns it (the admin console needs it), but no tool may use
+    /// it. An account that the caller cannot reach was already turned into "not found" by the
+    /// registry, so these messages are only ever shown to a caller who can see the account.
     /// </summary>
     public static async Task<AccountInfo> RequireAccountAsync(IAccountRegistry registry, string accountId)
     {
         var account = await registry.GetAccountAsync(accountId);
         if (account == null)
             throw new McpException($"Account '{accountId}' not found");
-        if (!account.Enabled)
-            throw new McpException(DescribeDisabledAccount(account.Id));
+        if (DescribeInactiveAccount(account) is { } inactive)
+            throw new McpException(inactive);
         return account;
     }
 
@@ -73,6 +75,25 @@ internal static class ToolGuard
     public static string DescribeDisabledAccount(string accountId) =>
         $"Account '{accountId}' is disabled. Re-enable it in the admin console (HTTP server) or the " +
         "configuration file, or use another account from list_accounts.";
+
+    /// <summary>
+    /// Why the account can't be used, or null when it is active. Each reason has its own text,
+    /// so the caller can tell the user who can fix it.
+    /// </summary>
+    public static string? DescribeInactiveAccount(AccountInfo account) => AccountActivity.Check(account) switch
+    {
+        AccountInactiveReason.Active => null,
+        AccountInactiveReason.AdminDisabled =>
+            $"Account '{account.Id}' was disabled by an administrator of this server. Only an administrator " +
+            "can enable it again. Use another account from list_accounts.",
+        AccountInactiveReason.OwnerDisabled =>
+            $"Account '{account.Id}' cannot be used because an administrator disabled its owner.",
+        AccountInactiveReason.ProviderUnavailable =>
+            $"Account '{account.Id}' cannot be used because its provider is unavailable (the provider record " +
+            "is missing, disabled or does not fit the account). Ask an administrator to fix the provider on " +
+            "the Providers page of the admin console.",
+        _ => DescribeDisabledAccount(account.Id)
+    };
 
     internal static async Task<Dictionary<string, (AccountInfo? Account, string? Error)>> ResolveBulkAccountsAsync(
         IAccountRegistry registry, BulkEmailItem[] items)
@@ -86,7 +107,7 @@ internal static class ToolGuard
                 result[accountId] = account switch
                 {
                     null => (null, $"Account '{accountId}' not found"),
-                    { Enabled: false } => (null, DescribeDisabledAccount(accountId)),
+                    _ when DescribeInactiveAccount(account) is { } inactive => (null, inactive),
                     _ when !AccountCapabilities.IsAllowed(account, AccountPermission.EmailRead) =>
                         (null, $"Account '{accountId}' does not permit {AccountPermissions.Describe(AccountPermission.EmailRead)}"),
                     _ => (account, null)

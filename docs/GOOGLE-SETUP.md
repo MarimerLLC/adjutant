@@ -182,6 +182,12 @@ If your OAuth consent screen is in **"Testing"** publishing status, Google will 
      - `https://your-server.example.com:8080/admin/auth/google/callback` (production)
 6. Click **"Create"**
 
+**HTTP server with several users:** an instance administrator can put this client ID and secret in
+a Google provider record (**Providers** page). Each user then picks the record and enters no client
+values. The secret is stored encrypted and the console never shows it again. A member must use a
+record. See [Provider records](configuration.md#provider-records). The Google sign-in for an
+account must finish in the same browser and console session that started it.
+
 #### Download Credentials
 
 1. A dialog will show your **Client ID** and **Client Secret**

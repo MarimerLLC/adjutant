@@ -38,8 +38,30 @@ public static class AdminSessionPolicy
         TokenLoginDisabled,
         TokenChanged,
         NotOnAllowList,
-        SubjectChanged
+        SubjectChanged,
+
+        /// <summary>An administrator disabled the user.</summary>
+        UserDisabled,
+
+        /// <summary>
+        /// The role on the session is not the user's role now. The cookie check gives the session
+        /// the new role; an open circuit ends, so that its next connection gets the new role.
+        /// </summary>
+        RoleChanged
     }
+
+    /// <summary>The role that a principal carries, or null when it carries none (an MCP token's owner).</summary>
+    public static UserRole? GetRoleClaim(ClaimsPrincipal? user) =>
+        Enum.TryParse<UserRole>(user?.FindFirst(ClaimTypes.Role)?.Value, ignoreCase: false, out var role) &&
+        Enum.IsDefined(role)
+            ? role
+            : user?.FindFirst(ClaimTypes.Role) is null ? null : UserRole.Member;
+
+    /// <summary>The role that a session of <paramref name="email"/> must carry now.</summary>
+    public static UserRole CurrentRole(ClaimsPrincipal user, IAdminUserStore users) =>
+        user.FindFirst(AdminOidc.ProviderClaimType)?.Value == TokenProvider
+            ? UserRole.InstanceAdmin
+            : users.GetRole(user.FindFirst(ClaimTypes.Email)?.Value);
 
     /// <param name="tokens">
     /// When given, a token session must also carry the fingerprint of the admin token now in
@@ -71,6 +93,9 @@ public static class AdminSessionPolicy
         if (!AdminEmailAllowList.IsAllowed(email, config.AllowedEmails))
             return Reason.NotOnAllowList;
 
+        if (!users.IsEnabled(email))
+            return Reason.UserDisabled;
+
         // The bound subject can change by removing and re-adding a user record, which should
         // end the session too — otherwise a live circuit outlives the binding it rests on.
         var subject = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -83,6 +108,10 @@ public static class AdminSessionPolicy
                 return Reason.SubjectChanged;
             }
         }
+
+        // Checked last: every other reason ends the session, this one only refreshes it.
+        if (GetRoleClaim(user) is { } role && role != users.GetRole(email))
+            return Reason.RoleChanged;
 
         return Reason.None;
     }
@@ -98,29 +127,47 @@ public static class AdminSessionPolicy
     }
 
     /// <summary>
-    /// Cookie validation for every request, not only circuit revalidation: a token session that
-    /// no longer passes <see cref="Evaluate"/> is rejected and its cookie removed before the
-    /// request reaches the console, the admin API's cookie paths or the OAuth consent page.
-    /// Provider sessions are left to the circuit's periodic revalidation, as before.
+    /// Cookie validation for every request, not only circuit revalidation: a session that no
+    /// longer passes <see cref="Evaluate"/> is rejected and its cookie removed before the request
+    /// reaches the console, the admin API's cookie paths or the OAuth consent page. So removing
+    /// or disabling a user takes effect on their next request. A session whose role changed is
+    /// not ended: it gets the current role, and the cookie is renewed.
     /// </summary>
-    public static async Task ValidateTokenSessionAsync(CookieValidatePrincipalContext context)
+    public static async Task ValidateSessionAsync(CookieValidatePrincipalContext context)
     {
         var user = context.Principal;
-        if (user?.FindFirst(AdminOidc.ProviderClaimType)?.Value != TokenProvider)
+        if (user?.Identity?.IsAuthenticated != true)
             return;
 
         var services = context.HttpContext.RequestServices;
+        var users = services.GetRequiredService<IAdminUserStore>();
         var reason = Evaluate(
             user,
             services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<AdminAuthConfiguration>>().CurrentValue,
-            services.GetRequiredService<IAdminUserStore>(),
+            users,
             services.GetRequiredService<IAdminTokenStore>());
         if (reason == Reason.None)
             return;
 
+        if (reason == Reason.RoleChanged)
+        {
+            context.ReplacePrincipal(WithRole(user, CurrentRole(user, users)));
+            context.ShouldRenew = true;
+            return;
+        }
+
         services.GetRequiredService<ILoggerFactory>().CreateLogger("Adjutant.AdminAuth")
-            .LogInformation("Ending an admin-token console session: {Reason}", reason);
+            .LogInformation("Ending a console session: {Reason}", reason);
         context.RejectPrincipal();
         await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    }
+
+    /// <summary>The same principal with <paramref name="role"/> in place of its role claims.</summary>
+    public static ClaimsPrincipal WithRole(ClaimsPrincipal user, UserRole role)
+    {
+        var source = user.Identity as ClaimsIdentity;
+        var claims = user.Claims.Where(c => c.Type != ClaimTypes.Role).Append(new Claim(ClaimTypes.Role, role.ToString()));
+        return new ClaimsPrincipal(new ClaimsIdentity(
+            claims, source?.AuthenticationType ?? CookieAuthenticationDefaults.AuthenticationScheme));
     }
 }

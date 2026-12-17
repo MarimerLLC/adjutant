@@ -48,14 +48,19 @@ A self-hosted server on your own network must be in `Adjutant:Network:AllowedPri
 
 1. Open the admin UI (e.g. `https://<your-host>/admin/ui/accounts/add`).
 2. Pick **IMAP/SMTP** from the provider grid.
-3. Fill in:
+3. Under **Provider**, choose a provider record if an instance administrator set one up. The form
+   then hides the hosts and ports that the record sets. A host that you enter must be in the
+   record's allowed hosts. A member must choose a record; only an instance administrator can enter
+   the server settings directly. See [Provider records](configuration.md#provider-records).
+4. Fill in:
    - **Account ID** — slug-friendly identifier (e.g. `rockbot-imap`).
    - **Display Name** — human-readable label.
    - **Username** — the email address.
    - **Password** — the app password.
-4. Hosts and ports default to Gmail; override for other providers.
-5. Folder names live under **Advanced — folder names**; defaults match Gmail.
-6. **Save**.
+5. Without a record, hosts and ports default to Gmail; override for other providers. With a
+   record, the host fields start empty.
+6. Folder names live under **Advanced — folder names**; defaults match Gmail.
+7. **Save**.
 
 The admin UI encrypts the password before persisting, so the value in `appsettings.json` will be prefixed with `ENC:`.
 

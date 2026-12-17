@@ -207,8 +207,12 @@ public class McpOAuthRulesTests
             "configuring a provider no longer ends token login on its own (#125)");
 
         users.RecordSignIn("owner@example.com", "google", "sub-1");
+        Assert.IsTrue(RequireOwnerStillAllowed.IsStillAllowed(token, true, AdminAuth(providers: true), users, development: true),
+            "a member's sign-in does not end token login");
+
+        users.SetRole("owner@example.com", UserRole.InstanceAdmin);
         Assert.IsFalse(RequireOwnerStillAllowed.IsStillAllowed(token, true, AdminAuth(providers: true), users, development: true),
-            "the first successful provider sign-in ends token login, and with it these approvals");
+            "an instance administrator who can sign in with a provider ends token login, and with it these approvals");
     }
 
     // --- Signing keys ---

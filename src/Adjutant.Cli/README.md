@@ -114,9 +114,24 @@ adjutant-cli add-google-account
 5. Email Domains (e.g., "gmail.com" or "company.com")
 6. Priority (higher = preferred, default: 0)
 
+### Provider records
+
+An account can name a provider record (`ProviderId`) in `Adjutant:Providers`. The record holds the
+shared settings, such as the app registration or the mail server. The CLI merges the record with
+the account as the server does. `test-account` and `reauth` stop with an error when the record is
+missing, disabled or does not fit the account. `remove-account` still removes such an account.
+
+When an `add-*-account` command replaces an existing account that uses a record, the account keeps
+the record only when the record would not change or refuse any value that you entered. Otherwise
+the CLI prints a warning, drops the link, and the account uses your values. To link it again, use
+the admin console. See [Provider records](../../docs/configuration.md#provider-records).
+
+A replaced account also keeps its owner and an administrator's disable (`AdminDisabled`).
+
 ### list-accounts
 
-List all configured accounts.
+List all configured accounts. The **Provider Record** column shows the record that each account
+uses. An account whose record cannot be used shows as inactive, with the reason.
 
 **Usage:**
 ```bash

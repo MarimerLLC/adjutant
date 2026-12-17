@@ -104,6 +104,8 @@ public class AdminAuthMiddleware
             return;
         }
 
+        // The admin token is the instance administrator (ConsoleAccess.Resolve).
+        context.Items[ConsoleAccess.AdminTokenRequestItem] = true;
         await _next(context);
     }
 

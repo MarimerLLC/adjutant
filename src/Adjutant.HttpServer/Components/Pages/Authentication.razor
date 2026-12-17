@@ -11,6 +11,8 @@
 @inject IAccountRegistry AccountRegistry
 @inject DeviceCodeAuthManager AuthManager
 @inject NavigationManager Navigation
+@inject ConsoleAccess Access
+@inject AuthenticationStateProvider AuthState
 
 <h1 class="mb-4">
     <i class="bi bi-key me-2"></i>Authenticate Account
@@ -183,7 +185,9 @@ else
             return;
         }
 
-        _account = await AccountRegistry.GetAccountAsync(AccountId);
+        // Only the owner (or, for a legacy account, an instance administrator) may sign in. An
+        // administrator never starts or sees the sign-in of another user's account.
+        _account = await FindAccountAsync();
         if (_account is null)
         {
             _error = $"Account '{AccountId}' not found.";
@@ -230,6 +234,12 @@ else
 
         try
         {
+            if (await FindAccountAsync() is null)
+            {
+                _error = $"Account '{AccountId}' not found.";
+                return;
+            }
+
             var response = await AuthManager.StartDeviceCodeFlowAsync(AccountId, CancellationToken.None);
             _userCode = response.UserCode;
             _verificationUrl = response.VerificationUrl;
@@ -249,9 +259,13 @@ else
         }
     }
 
-    private void CancelAuth()
+    private async Task<AccountInfo?> FindAccountAsync() =>
+        ConsoleAccess.Check(await Access.ResolveAsync(AuthState), await AccountRegistry.GetAccountAsync(AccountId!),
+            ConsoleAccountAction.SignIn) is { Allowed: true } lookup ? lookup.Account : null;
+
+    private async Task CancelAuth()
     {
-        if (AccountId is null) return;
+        if (AccountId is null || await FindAccountAsync() is null) return;
         AuthManager.CancelFlow(AccountId);
         StopPolling();
         _flowStatus = "cancelled";

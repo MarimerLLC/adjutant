@@ -28,11 +28,17 @@ public static class AdminAuthStartup
             logger.LogInformation("No admin console sign-in providers are configured.");
 
         var users = app.Services.GetRequiredService<IAdminUserStore>();
+
+        // One-time upgrade to roles: everyone on the allow-list now stays an administrator.
+        // Addresses added later are members.
+        if (users.MigrateRoles(config.AllowedEmails))
+            logger.LogInformation("Console roles: existing allow-list entries are now instance administrators.");
+
         if (config.IsTokenLoginAllowed(users))
         {
             logger.LogWarning(
                 "Admin token login is enabled on the console login page. It is the break-glass path " +
-                "and resolves off automatically after the first successful sign-in with a provider; " +
+                "and resolves off automatically while an instance administrator can sign in with a provider; " +
                 "set AdminAuth:AllowTokenLogin explicitly to override.");
         }
 

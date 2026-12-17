@@ -146,10 +146,15 @@ public class AddJsonAccountCommand : AsyncCommand<AddJsonAccountCommand.Settings
                 if (jsonDoc.RootElement.TryGetProperty("Adjutant", out var mcpSection) &&
                     mcpSection.TryGetProperty("Accounts", out var accountsArray))
                 {
-                    var configured = accountsArray.Deserialize<List<Dictionary<string, JsonElement>>>()?
-                        .Select(AccountConfigurationEntry.Read).ToList() ?? [];
+                    // Merge provider records as the server does. The secret is not needed here.
+                    var resolved = accountsArray.Deserialize<List<Dictionary<string, JsonElement>>>()?
+                        .Select(a => AccountConfigurationEntry.Resolve(a, mcpSection, null)).ToList() ?? [];
+                    var configured = resolved.Select(r => r.Account).ToList();
                     var borrower = configured.FirstOrDefault(a => string.Equals(a.Id, accountId, StringComparison.OrdinalIgnoreCase));
-                    var existingAccounts = configured
+                    // An account whose provider record cannot be used has no credentials to lend.
+                    var existingAccounts = resolved
+                        .Where(r => r.IsUsable)
+                        .Select(r => r.Account)
                         .Where(a => a.Provider is "outlook.com" or "microsoft365" or "m365")
                         .Where(a => CredentialDelegation.HasSameOwner(a,
                             borrower?.Owner, borrower?.OrganizationId ?? AccountInfo.DefaultOrganizationId))
@@ -365,7 +370,7 @@ public class AddJsonAccountCommand : AsyncCommand<AddJsonAccountCommand.Settings
                 { "permissions", PermissionPrompt.ToConfigNode(permissions) }
             };
 
-            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount);
+            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount, adjutantSection);
 
             adjutantSection["Accounts"] = accounts;
             configDict["Adjutant"] = adjutantSection;

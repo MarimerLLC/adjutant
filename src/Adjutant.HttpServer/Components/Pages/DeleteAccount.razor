@@ -6,6 +6,9 @@
 @using Adjutant.Core.Services
 @inject IAccountConfigurationService ConfigService
 @inject NavigationManager Navigation
+@inject ConsoleAccess Access
+@inject ConsoleAudit Audit
+@inject AuthenticationStateProvider AuthState
 
 <h1 class="mb-4">
     <i class="bi bi-trash me-2"></i>Delete Account
@@ -120,7 +123,10 @@ else if (_account is not null)
 
         try
         {
-            _account = await ConfigService.GetAccountFromConfigAsync(AccountId);
+            // Another user's account is open to an instance administrator for delete only; an
+            // account the actor cannot see looks the same as an unknown ID.
+            var lookup = await Access.FindAccountAsync(await Access.ResolveAsync(AuthState), AccountId, ConsoleAccountAction.Delete);
+            _account = lookup.Allowed ? lookup.Account : null;
             if (_account is null)
             {
                 _error = $"Account '{AccountId}' not found.";
@@ -150,8 +156,18 @@ else if (_account is not null)
 
         try
         {
-            await ConfigService.RemoveAccountAsync(AccountId, clearCredentials: _clearCredentials);
-            Navigation.NavigateTo("/admin/ui");
+            var actor = await Access.ResolveAsync(AuthState);
+            var lookup = await Access.FindAccountAsync(actor, AccountId, ConsoleAccountAction.Delete);
+            if (!lookup.Allowed)
+            {
+                _error = $"Account '{AccountId}' not found.";
+                return;
+            }
+
+            await ConfigService.RemoveAccountAsync(lookup.Account!.Id, clearCredentials: _clearCredentials);
+            if (!actor!.Owns(lookup.Account))
+                Audit.AccountDeleted(actor, lookup.Account.Id);
+            Navigation.NavigateTo(actor.Owns(lookup.Account) || lookup.Account.Owner is null ? "/admin/ui" : "/admin/ui/all-accounts");
         }
         catch (Exception ex)
         {

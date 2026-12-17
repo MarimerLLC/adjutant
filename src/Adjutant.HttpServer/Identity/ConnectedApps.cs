@@ -138,6 +138,23 @@ internal sealed class ConnectedApps(IServiceScopeFactory scopes, TimeProvider ti
         return true;
     }
 
+    /// <summary>
+    /// Revokes every approval and token of one user, for every client, when an administrator
+    /// removes the user. Returns the number of approvals revoked.
+    /// </summary>
+    public async Task<int> DisconnectAllForSubjectAsync(string subject, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+        await using var scope = scopes.CreateAsyncScope();
+        var revoked = await scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>()
+            .RevokeBySubjectAsync(subject, cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>()
+            .RevokeBySubjectAsync(subject, cancellationToken);
+
+        logger.LogInformation("Disconnected every MCP client of a removed user: {Count} approval(s) revoked", revoked);
+        return (int)revoked;
+    }
+
     /// <summary>The metadata document's host, which vouches for the client's name; null for dynamic registration.</summary>
     private static string? Publisher(string? clientId, string? properties)
     {

@@ -20,6 +20,12 @@ public record CreateAccountRequest
     /// </summary>
     public AccountPermissions? Permissions { get; init; }
 
+    /// <summary>
+    /// Optional provider record ID. When set, the record supplies the provider-level settings
+    /// and <see cref="ProviderConfig"/> holds only the account's own values.
+    /// </summary>
+    public string? ProviderId { get; init; }
+
     public Dictionary<string, string> ProviderConfig { get; init; } = [];
 }
 
@@ -39,6 +45,11 @@ public record UpdateAccountRequest
     /// everything the provider supports.
     /// </summary>
     public AccountPermissions? Permissions { get; init; }
+
+    /// <summary>
+    /// Provider record ID. Omit (null) to keep the current link; send an empty string to remove it.
+    /// </summary>
+    public string? ProviderId { get; init; }
 
     public Dictionary<string, string> ProviderConfig { get; init; } = [];
 }

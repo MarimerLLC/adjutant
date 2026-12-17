@@ -4,20 +4,38 @@
 @using Adjutant.Auth
 @using Adjutant.Core.Configuration
 @using Adjutant.Core.Models
+@using Adjutant.Core.Providers
 @using Adjutant.Core.Services
 @using Adjutant.HttpServer.Admin
 @implements IDisposable
 @inject IAccountConfigurationService ConfigService
+@inject IProviderConfigurationService ProviderService
 @inject DeviceCodeAuthManager AuthManager
+@inject ConsoleAccess Access
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>My accounts - Adjutant</PageTitle>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="mb-0">
-        <i class="bi bi-speedometer2 me-2"></i>Dashboard
+        <i class="bi bi-speedometer2 me-2"></i>My accounts
     </h1>
     <a href="/admin/ui/accounts/add" class="btn btn-primary">
-        <i class="bi bi-plus-circle me-1"></i>Add Account
+        <i class="bi bi-plus-circle me-1"></i>Add account
     </a>
 </div>
+
+@if (_unowned.Count > 0)
+{
+    @* Shown to instance administrators until every legacy account has an owner. *@
+    <div class="alert alert-warning">
+        <i class="bi bi-people me-1"></i>
+        <strong>@_unowned.Count account(s) have no owner:</strong> @string.Join(", ", _unowned).
+        Only instance administrators and legacy credentials (keys without an owner, the shared
+        environment key, or anonymous calls) can use them over MCP.
+        <a href="/admin/ui/all-accounts" class="alert-link">Assign an owner</a> to each one.
+    </div>
+}
 
 @if (_loading)
 {
@@ -60,11 +78,13 @@ else
         {
             <div class="col-lg-6 col-xl-4">
                 <AccountCard Account="item.Account"
+                             IsLegacy="item.Account.Owner is null"
                              IsAuthenticated="item.IsAuthenticated"
                              AuthRequired="item.AuthRequired"
                              HasInteractiveAuth="item.HasInteractiveAuth"
                              AuthDelegateAccountId="@item.AuthDelegateAccountId"
                              FlowStatus="@item.FlowStatus"
+                             ProviderIssue="@item.ProviderIssue"
                              OnLogout="HandleLogout" />
             </div>
         }
@@ -73,6 +93,7 @@ else
 
 @code {
     private List<AccountViewModel> _accounts = [];
+    private List<string> _unowned = [];
     private bool _loading = true;
     private string? _error;
     private DateTimeOffset? _lastRefresh;
@@ -89,11 +110,25 @@ else
     {
         try
         {
-            var accounts = (await ConfigService.GetAllAccountsFromConfigAsync()).ToList();
+            // The role is read again on every refresh, so a demotion hides the legacy accounts at once.
+            var actor = await Access.ResolveAsync(AuthState);
+            var all = (await ConfigService.GetAllAccountsFromConfigAsync()).ToList();
+            var accounts = ConsoleAccess.Visible(actor, all, ConsoleAccountAccess.Full).ToList();
+            _unowned = ConsoleAccess.IsInstanceAdmin(actor)
+                ? all.Where(a => a.Owner is null && a.OrganizationId == AccountInfo.DefaultOrganizationId)
+                    .Select(a => a.Id).Order(StringComparer.OrdinalIgnoreCase).ToList()
+                : [];
+            var providers = (await ProviderService.GetAllProvidersAsync())
+                .GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             var viewModels = new List<AccountViewModel>();
 
-            foreach (var account in accounts)
+            foreach (var stored in accounts)
             {
+                // Show the account as the server uses it: merged with its provider record.
+                var effective = EffectiveProviderConfig.Resolve(
+                    stored, stored.ProviderId is null ? null : providers.GetValueOrDefault(stored.ProviderId));
+                var account = effective.IsUsable ? effective.Account : stored;
                 var authRequired = AccountValidation.RequiresAuthentication(account);
                 var isAuth = authRequired && HasCachedTokens(account);
                 var flowStatus = AuthManager.GetFlowStatus(account.Id);
@@ -104,7 +139,8 @@ else
                     AuthRequired = authRequired,
                     HasInteractiveAuth = HasInteractiveAuthFlow(account.Provider),
                     AuthDelegateAccountId = AccountValidation.GetAuthDelegateAccountId(account),
-                    FlowStatus = flowStatus.Status != "not_found" ? flowStatus.Status : null
+                    FlowStatus = flowStatus.Status != "not_found" ? flowStatus.Status : null,
+                    ProviderIssue = effective.IsUsable ? null : DescribeProviderIssue(effective.Status)
                 });
             }
 
@@ -126,12 +162,10 @@ else
     {
         try
         {
-            var account = _accounts.FirstOrDefault(a => a.Account.Id == accountId);
-            if (account is not null)
-            {
-                await ConfigService.ClearCredentialsAsync(accountId, account.Account.Provider);
-                await LoadAccountsAsync();
-            }
+            var lookup = await Access.FindAccountAsync(await Access.ResolveAsync(AuthState), accountId, ConsoleAccountAction.Logout);
+            if (lookup.Allowed)
+                await ConfigService.ClearCredentialsAsync(lookup.Account!.Id, lookup.Account.Provider);
+            await LoadAccountsAsync();
         }
         catch (Exception ex)
         {
@@ -155,7 +189,7 @@ else
         _cts?.Dispose();
     }
 
-    private static bool HasCachedTokens(AccountInfo account)
+    internal static bool HasCachedTokens(AccountInfo account)
     {
         var provider = account.Provider.ToLowerInvariant();
         return provider switch
@@ -205,8 +239,18 @@ else
         return Path.Combine(credPath, "Google.Apis.Auth.OAuth2.Responses.TokenResponse-user");
     }
 
+    private static string DescribeProviderIssue(ProviderLinkStatus status) => status switch
+    {
+        ProviderLinkStatus.Missing => "Provider record missing",
+        ProviderLinkStatus.Disabled => "Provider disabled",
+        ProviderLinkStatus.TypeMismatch => "Provider record has another type",
+        ProviderLinkStatus.HostNotAllowed => "Host not allowed by provider",
+        _ => "Provider unavailable"
+    };
+
     private sealed class AccountViewModel
     {
+        public string? ProviderIssue { get; init; }
         public required AccountInfo Account { get; init; }
         public bool IsAuthenticated { get; init; }
         public bool AuthRequired { get; init; } = true;

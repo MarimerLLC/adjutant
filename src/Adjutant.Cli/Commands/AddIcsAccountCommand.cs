@@ -158,7 +158,7 @@ public class AddIcsAccountCommand : AsyncCommand<AddIcsAccountCommand.Settings>
                 { "Permissions", PermissionPrompt.ToConfigNode(permissions) }
             };
 
-            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount);
+            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount, adjutantSection);
 
             adjutantSection["Accounts"] = accounts;
             configDict["Adjutant"] = adjutantSection;

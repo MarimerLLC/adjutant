@@ -72,8 +72,7 @@ public class IcsProviderService : IIcsProviderService
         // Fetch fresh data
         try
         {
-            var httpClient = _httpClientFactory.CreateClient("IcsProvider");
-            var icsContent = await httpClient.GetStringAsync(icsUrl, cancellationToken);
+            var icsContent = await FetchIcsAsync(account, icsUrl, cancellationToken);
             var calendar = Calendar.Load(icsContent);
 
             var newCached = new CachedIcsData(calendar, DateTime.UtcNow, account);
@@ -100,6 +99,63 @@ public class IcsProviderService : IIcsProviderService
             throw;
         }
     }
+
+    /// <summary>The most redirects that one feed fetch follows.</summary>
+    internal const int MaxRedirects = 5;
+
+    /// <summary>
+    /// Downloads the feed. The client does not follow redirects itself: each hop is checked
+    /// here, so that the host of every hop passes the account's provider record (see
+    /// <see cref="AccountInfo.IsHostAllowedByProvider"/>), not only the configured URL. The
+    /// network guard checks every connection as well. A redirect from https to http is refused,
+    /// as HttpClient's own redirect handling does.
+    /// </summary>
+    private async Task<string> FetchIcsAsync(AccountInfo account, string icsUrl, CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(icsUrl, UriKind.Absolute, out var current))
+            throw new ProviderOperationException($"Account '{account.Id}' has an ICS URL that is not a valid absolute URL.");
+
+        var httpClient = _httpClientFactory.CreateClient(HttpClientName);
+        for (var hop = 0; hop <= MaxRedirects; hop++)
+        {
+            if (!account.IsHostAllowedByProvider(current.IdnHost))
+                throw new ProviderOperationException(
+                    $"Account '{account.Id}': the ICS feed {(hop == 0 ? "is" : "redirects")} to host '{current.Host}', " +
+                    "which its provider record does not allow. Ask an administrator to add the host to the record's allowed hosts.");
+
+            using var response = await httpClient.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (IsRedirect(response.StatusCode))
+            {
+                var location = response.Headers.Location
+                    ?? throw new ProviderOperationException($"Account '{account.Id}': the ICS feed redirected without a location.");
+                var next = location.IsAbsoluteUri ? location : new Uri(current, location);
+                if (current.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps)
+                    throw new ProviderOperationException(
+                        $"Account '{account.Id}': the ICS feed redirected from https to {next.Scheme}, which is refused.");
+                if (next.Scheme != Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttp)
+                    throw new ProviderOperationException(
+                        $"Account '{account.Id}': the ICS feed redirected to an unsupported scheme ({next.Scheme}).");
+
+                current = next;
+                continue;
+            }
+
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadAsStringAsync(cancellationToken);
+        }
+
+        throw new ProviderOperationException($"Account '{account.Id}': the ICS feed redirected more than {MaxRedirects} times.");
+    }
+
+    /// <summary>The name of the HttpClient for ICS feeds. Its handler does not follow redirects.</summary>
+    public const string HttpClientName = "IcsProvider";
+
+    private static bool IsRedirect(System.Net.HttpStatusCode status) =>
+        status is System.Net.HttpStatusCode.MovedPermanently
+            or System.Net.HttpStatusCode.Found
+            or System.Net.HttpStatusCode.SeeOther
+            or System.Net.HttpStatusCode.TemporaryRedirect
+            or System.Net.HttpStatusCode.PermanentRedirect;
 
     private static int GetCacheTtl(AccountInfo account)
     {

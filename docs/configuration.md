@@ -420,6 +420,125 @@ For setup walkthrough including Gmail app passwords, see `docs/IMAP-SETUP.md`.
 
 For Apple app-specific passwords and host allowlisting, see `docs/ICLOUD-DAV-SETUP.md`.
 
+## Provider Records
+
+A provider record holds the settings that many accounts share: the app registration of Microsoft
+365, Outlook.com or Google, or the server of an IMAP, Exchange, DAV or ICS service. Records live in
+`Adjutant:Providers`, in the same file as the accounts. An account names a record with
+`ProviderId` and keeps only its own values in `ProviderConfig`. An account without `ProviderId`
+uses its inline `ProviderConfig` as before.
+
+On the HTTP server, an instance administrator manages records on the **Providers** page. A member
+must choose an enabled record when they add an account. See
+[Security](security.md#provider-records).
+
+```json
+{
+  "Adjutant": {
+    "Providers": [
+      {
+        "Id": "contoso-m365",
+        "DisplayName": "Contoso Microsoft 365",
+        "Type": "microsoft365",
+        "OrganizationId": "default",
+        "Enabled": true,
+        "Settings": { "clientId": "87654321-...", "tenantId": "12345678-..." },
+        "AllowedHosts": []
+      },
+      {
+        "Id": "home-imap",
+        "DisplayName": "Home mail server",
+        "Type": "imap",
+        "Enabled": true,
+        "Settings": { "imapHost": "imap.example.com", "smtpHost": "smtp.example.com" },
+        "AllowedHosts": ["*.example.com"]
+      }
+    ],
+    "Accounts": [
+      {
+        "Id": "alice-work",
+        "DisplayName": "Alice (work)",
+        "Provider": "microsoft365",
+        "ProviderId": "contoso-m365",
+        "Owner": "alice@example.com",
+        "ProviderConfig": {}
+      }
+    ]
+  }
+}
+```
+
+| Property | Meaning |
+|---|---|
+| `Id` | Unique ID. Lowercase letters, digits, hyphens and underscores. |
+| `DisplayName` | Name in the console. |
+| `Type` | `microsoft365`, `outlook.com`, `google`, `imap`, `exchange`, `dav`, `ics` or `json` (aliases are accepted). The type cannot change after the record is created. |
+| `OrganizationId` | `default`. An account can use only a record of its own organization. |
+| `Enabled` | `false` makes every account that uses the record inactive. |
+| `Settings` | Provider-level keys, with the same names as in an account's `ProviderConfig`: `clientId`, `tenantId`, `scopes`, `imapHost`, `smtpHost`, ports, `ewsUrl`, DAV `preset`, `caldavUrl`, `carddavUrl`. Keys ignore case. |
+| `ClientSecret` | Google only. Stored encrypted (`ENC:` prefix). The console never shows it again. |
+| `AllowedHosts` | IMAP, Exchange, DAV and ICS only. The hosts that an account may enter itself. |
+
+A Microsoft 365 or Outlook.com record needs `clientId` and `tenantId`. A Google record needs
+`clientId` and a client secret. A URL setting other than `icsUrl` must be an HTTPS URL.
+
+**Merge rules.** The server merges a record and an account like this:
+
+- A key that the record sets always wins over the same key on the account.
+- The account adds only its own keys, for example `username`, `password`, folder names, ports,
+  `scopes`, or the JSON source and paths. Other account keys are left out.
+- The account can add a host or URL key (`imapHost`, `smtpHost`, `ewsUrl`, `caldavUrl`,
+  `carddavUrl`, `icsUrl`, and the DAV home-set URLs) only when the record does not set it and the
+  host is allowed. A host is allowed when it matches an `AllowedHosts` entry, or when the record
+  sets the same host itself. An entry is an exact host, `*.example.com` (which matches sub-domains,
+  not `example.com` itself), or `*` for any host. Matching ignores case and a trailing dot.
+- A DAV account can choose its own `preset` only when the record sets none. The service URLs that
+  the preset implies must pass the same host rule.
+- When the account sets a host that is not allowed, the account is inactive. The console and the
+  REST API refuse to save such an account.
+
+`AllowedHosts` does not replace the network guard. A host that resolves to a private address must
+also be on [`Adjutant:Network:AllowedPrivateHosts`](#private-network-hosts).
+
+**Inactive accounts.** When the record is missing, disabled, of another type, or in another
+organization, or its secret cannot be decrypted, every account that uses it is inactive. The
+server loads the account without provider settings. `list_accounts` reports its `status` as
+`providerUnavailable`, and the console shows the reason on the account card.
+
+**One-time upgrade.** The first start of an HTTP server with provider records moves existing
+OAuth accounts to records:
+
+- It groups the Microsoft 365, Outlook.com and Google accounts that have no `ProviderId` by
+  organization, type, tenant ID and client ID (and, for Google, client secret).
+- Each group gets a new record (for example `microsoft365`, `outlook-com-2`, named "Microsoft 365
+  (from existing accounts)"), or reuses an enabled record with exactly the same settings.
+- The accounts get `ProviderId`. They keep their inline settings, so an older version still works
+  after a downgrade.
+- Before it writes, the server copies the file to `appsettings.json.bak-<yyyyMMddHHmmss>` next to
+  it.
+- It then sets `Adjutant:ProviderRecordsMigrated` to `true`, and never runs again. A file that this
+  version creates gets the marker at once.
+- When the file is read-only (for example a Kubernetes ConfigMap), the server logs one warning,
+  changes nothing, and tries again at the next start. The accounts keep working with their own
+  settings.
+
+Accounts without an inline client ID, and Google accounts without an inline client secret, stay as
+they are.
+
+**Admin REST API.** `GET /admin/providers` lists the records, with `hasClientSecret` in place of
+the secret. It returns `403` to anyone who is not an instance administrator. `POST
+/admin/accounts` and `PUT /admin/accounts/{id}` accept `ProviderId`. On `PUT`, a missing or `null`
+`ProviderId` keeps the current link, and an empty string removes it.
+
+**CLI.** The CLI reads `Adjutant:Providers` and merges records as the server does. `list-accounts`
+has a **Provider Record** column, and shows an account with an unusable record as inactive.
+`test-account` and `reauth` follow the record, and stop with an error when the record cannot be
+used. `remove-account` still removes such an account, and offers to clear the token caches that
+exist on the machine. When an `add-*-account` command replaces an
+account that uses a record, the account keeps the record only when the record would not change or
+refuse any of the new values. Otherwise the CLI prints a warning, drops the link, and the account
+uses the values that you entered.
+
 ## Router Configuration
 
 ### Ollama (Local)
@@ -623,7 +742,9 @@ export ADJUTANT_MCP_KEY="your-key-here"
 An environment key is never written to `mcp-keys.json`. Rotate it by changing the environment
 variable. Setting it suppresses first-start key generation. Set `ADJUTANT_MCP_KEY_OWNER` to an
 allow-listed sign-in email to let the key use that person's accounts. An environment key without
-an owner reaches legacy shared accounts.
+an owner reaches legacy shared accounts. A key with an owner reaches legacy shared accounts only
+while the owner is an enabled instance administrator (see
+[MCP account scoping](security.md#mcp-account-scoping)).
 
 **Managing keys**: use **MCP Access** in the admin console (earlier versions called it
 **MCP Keys**; the old `/admin/ui/keys` address still opens it). Create one key per client so any of
@@ -761,11 +882,12 @@ because the browser sign-in is the console's. Configuring the first provider in 
 it on without a restart. Until then the server behaves exactly as with keys only: the OAuth
 endpoints answer `404` and the `401` from the MCP endpoint carries no OAuth pointer.
 
-**Who can approve a client**: anyone on `AdminAuth:AllowedEmails`, signed in with Google or
-Microsoft. A break-glass admin-token login can't approve clients (except in Development). Every
-MCP request with an OAuth token re-checks that its owner is still on the allow-list (with the same
-bound provider account), so removing someone from the allow-list cuts their connected apps off
-immediately.
+**Who can approve a client**: anyone on `AdminAuth:AllowedEmails` who is not disabled, signed in
+with Google or Microsoft. A member can grant only their own accounts. An instance administrator can
+also grant legacy shared accounts. A break-glass admin-token login can't approve clients (except in
+Development). Every MCP request with an OAuth token re-checks that its owner is still on the
+allow-list, not disabled, and with the same bound provider account. So removing or disabling
+someone cuts their connected apps off immediately.
 
 **Connecting a client**, e.g. Claude Code:
 
@@ -784,8 +906,10 @@ server through OAuth: its name (marked verified when it comes from a client ID m
 with the publishing host), where it redirects, who approved it, when, and when it last renewed its
 access (about hourly while in use). **Disconnect** revokes your approvals and tokens for the app;
 its next request with them fails, and using it again means connecting and approving it again.
-People who connected the same app keep their access. A session signed in with the admin token
-sees every user's apps, and its **Disconnect for all users** revokes the app for everyone. An app that stops
+People who connected the same app keep their access. An instance administrator (by role, or a
+session signed in with the admin token) sees every user's apps. **Disconnect for all users**
+revokes the app for everyone, and **Disconnect for me** revokes only the administrator's own
+approval. An app that stops
 refreshing drops off the list once its 14-day refresh token runs out.
 
 **Settings**:
@@ -850,8 +974,8 @@ matches every address in that domain. Matching ignores case and surrounding whit
 
 | Setting | Default | Effect |
 |---|---|---|
-| `AdminAuth:AllowedEmails` | empty | Who may sign in. Empty means unclaimed — see below. |
-| `AdminAuth:AllowTokenLogin` | `null` | `null` resolves to `false` once someone has completed a sign-in (recorded in `admin-users.json`) through a provider that is still configured, and `true` otherwise. Configuring a provider is not enough on its own, and removing every provider brings the token back. Exception: with no admin token set, outside Development, the token form is hidden as soon as a provider is configured, because it would accept any input. Set explicitly to override. |
+| `AdminAuth:AllowedEmails` | empty | Who may sign in. Empty means unclaimed — see below. Manage it on the **Users** page, which also sets each user's role. |
+| `AdminAuth:AllowTokenLogin` | `null` | `null` resolves to `false` while the server has a reachable instance administrator, and `true` otherwise. A reachable instance administrator is enabled, on the allow-list, and has signed in (recorded in `admin-users.json`) through a provider that is still configured. A member's sign-in does not count. Configuring a provider is not enough on its own, and removing every provider brings the token back. Exception: with no admin token set, outside Development, the token form is hidden as soon as a provider is configured, because it would accept any input. Set explicitly to override. |
 | `AdminAuth:Providers:<scheme>` | absent | `google` and `microsoft` are the recognized schemes. |
 
 #### Registering the redirect URI
@@ -892,8 +1016,9 @@ Sign in with a provider, then enter this code to claim the server:
 
 Sign in with a provider; because no allow-list exists yet, you are sent to a claim page instead
 of the console. Entering the code adds your verified address to `AllowedEmails`, records you in
-`admin-users.json`, and signs you in. The code is then spent. Because a provider sign-in has now
-been recorded, `AllowTokenLogin` resolves to `false` from then on, and any open token session ends.
+`admin-users.json` as an instance administrator, and signs you in. The code is then spent. Because
+the server now has a reachable instance administrator, `AllowTokenLogin` resolves to `false` from
+then on, and any open token session ends.
 
 The code on its own grants nothing — it is only accepted alongside an identity a provider has
 already verified. Codes are case-insensitive and the dashes are optional.
@@ -940,12 +1065,16 @@ sign-in has actually worked:
    no restart.
 4. Sign out and sign in with the provider. If the provider is misconfigured (for example the
    client secret's ID was pasted instead of its value), the token field is still on the login
-   page: sign back in with the token and fix the provider. Token login turns itself off after
-   the first provider sign-in that passes the allow-list or the claim code, unless you override
-   it on the same page.
+   page: sign back in with the token and fix the provider. Token login turns itself off as soon
+   as an instance administrator has signed in with a provider (the claim makes the claimant one),
+   unless you override it on the same page.
 
 Replacing a provider counts as starting over: a sign-in recorded through a provider that has
 since been removed does not turn token login off.
+
+Accounts and MCP keys that you create in a token session have no owner. They are in the legacy
+shared scope, which members cannot reach. Give such an account to a user with **Assign owner** on
+**All accounts** (see [Console roles](security.md#console-roles)).
 
 Token login is never offered to a request that arrives through Tailscale Funnel, so these steps
 must be done from inside the tailnet. See [Public access](PUBLIC-ACCESS.md).
@@ -953,7 +1082,9 @@ must be done from inside the tailnet. See [Public access](PUBLIC-ACCESS.md).
 If token login is already off and a provider stops working, there are two ways back in, both
 needing access to the host: set `"AllowTokenLogin": true` in the `AdminAuth` section of
 `appsettings.json` and restart, or delete `admin-users.json` from the data directory and
-restart. Deleting `admin-users.json` also clears every administrator's subject binding.
+restart. Deleting `admin-users.json` clears every user's subject binding, so the next sign-in of
+each user binds again. Roles and disable flags are kept: the server restores them from
+`admin-users.roles.json` next to it, and does not run the one-time role upgrade again.
 
 `AdminAuth:Providers` can equally be set by editing `appsettings.json` or via environment
 variables (`ADJUTANT_AdminAuth__Providers__google__ClientId=...`); the console writes the
@@ -975,13 +1106,40 @@ keeps working, so both forms are valid. Because the encryption is tied to that k
 - The provider's subject identifier is bound on first sign-in and must match on later ones. An
   email address is not a permanent identifier, so this is what stops a reassigned address from
   inheriting console access. Clear it by removing the user from `admin-users.json`.
+- The provider's authority (its `Authority` setting) is bound on first sign-in too, and must match
+  on later ones. The comparison ignores surrounding spaces, a trailing slash and the case of the
+  scheme and the host. If you move a provider to a different authority, remove the `authority`
+  value of its users in `admin-users.json` and restart; otherwise their sign-ins are refused.
 
-#### Removing an administrator
+#### Managing users
 
-Delete the address from `AdminAuth:AllowedEmails`. Open console sessions are rechecked once a
-minute, so access ends within about a minute rather than when the cookie expires — no restart
-needed. Also remove the entry from `admin-users.json` if you want their subject binding cleared,
-so a future sign-in for that address starts fresh.
+An instance administrator manages users on the **Users** page (it replaced the allow-list on
+**Settings**). See [Console roles](security.md#console-roles) for what each role can do.
+
+- **Add** an address or `@example.com`. A new address is a member. You can set the role before the
+  first sign-in. A whole-domain entry lets in every address of the domain as members.
+- **Role**: Member or Instance administrator.
+- **Disable** stops the user's sign-in, console session, MCP API keys, OAuth tokens and attachment
+  links, and makes the user's accounts inactive. It revokes nothing, so **Enable** restores it.
+- **Remove** takes the entry off the allow-list. Every user who can no longer sign in becomes a
+  member and loses their MCP API keys and their connected-app approvals. Their record in
+  `admin-users.json` stays, with the subject binding, so an address that is added again must sign
+  in with the same provider account. The console cannot reset a binding: when an address passes to
+  a new person, remove its record from `admin-users.json` on the host and restart. Their accounts
+  stay.
+
+A change takes effect on the user's next request. An open console page ends within about a
+minute. No restart is needed. The page refuses a change that would leave no instance administrator
+who can sign in while `AllowTokenLogin` is `false`.
+
+`admin-users.json` has a `Version` field and, for each user, `Role`, `OrganizationId` and
+`Enabled`. An older build ignores these fields, so it can still read the file. It then treats
+every allow-listed address as a full administrator again, does not know about disabled users, and
+writes the file again without them. The roles and disable flags are also written to
+`admin-users.roles.json`, which older builds do not touch. When a version with roles starts and
+finds a user store without its `Version` (after a downgrade, or after the file was removed), it
+restores the roles and disable flags from that file. A user that the older build removed is not
+added back. Back up both files together.
 
 #### Session cookie and rate limits
 
@@ -1058,6 +1216,9 @@ OAuth client metadata fetch and one-click unsubscribe links always stay public-o
 outside party picks those URLs. The CLI probe commands
 (`add-*-account`, `test-account`) do not use the guard. See
 [Security](security.md#outbound-connections-ssrf).
+
+A [provider record's](#provider-records) `AllowedHosts` decides which hosts a user may enter on an
+account. It does not change this list. A private host must be on both lists.
 
 ### Sensitive Data Protection
 

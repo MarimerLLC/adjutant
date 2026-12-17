@@ -1,0 +1,231 @@
+@page "/admin/ui/users"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = ConsolePolicies.InstanceAdmin)]
+@using Adjutant.Core.Security
+@inject ConsoleUsers ConsoleUsers
+@inject ConsoleAccess Access
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Users - Adjutant</PageTitle>
+
+<h1 class="mb-4"><i class="bi bi-people me-2"></i>Users</h1>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success alert-dismissible">
+        <i class="bi bi-check-circle me-1"></i> @_message
+        <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+    </div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger alert-dismissible">
+        <i class="bi bi-exclamation-triangle me-1"></i> @_error
+        <button type="button" class="btn-close" @onclick="() => _error = null"></button>
+    </div>
+}
+
+<p class="text-muted">
+    Only the people on this list can sign in to the console and connect MCP clients. A member
+    manages their own accounts, keys and apps. An instance administrator also manages users,
+    providers and settings, and sees other users' accounts as metadata only: never their mail,
+    tokens or sign-ins.
+</p>
+
+<div class="card mb-4">
+    <div class="card-header"><i class="bi bi-person-plus me-1"></i>Add a user</div>
+    <div class="card-body">
+        <div class="input-group" style="max-width: 460px;">
+            <input class="form-control" @bind="_newEntry" placeholder="someone@example.com or @@example.com" />
+            <button class="btn btn-outline-primary" @onclick="AddAsync" disabled="@_busy">
+                <i class="bi bi-plus-lg me-1"></i>Add
+            </button>
+        </div>
+        <div class="form-text">
+            A new user is a member. You can give a role before the user signs in for the first time.
+            A whole-domain entry lets in every address of the domain, as members.
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        @if (_rows is null)
+        {
+            <p class="text-muted mb-0">Loading…</p>
+        }
+        else if (_rows.Count == 0)
+        {
+            <div class="alert alert-warning mb-0">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                The allow-list is empty. The next sign-in will go through the claim flow.
+            </div>
+        }
+        else
+        {
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Role</th>
+                        <th>Status</th>
+                        <th>Sign-in</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _rows)
+                    {
+                        <tr class="@(row.Enabled ? "" : "opacity-50")">
+                            <td>
+                                <span class="font-monospace">@row.Email</span>
+                                @if (row.IsDomain)
+                                {
+                                    <span class="badge text-bg-secondary ms-2">whole domain</span>
+                                }
+                                else if (!row.IsListed)
+                                {
+                                    <span class="badge text-bg-light border ms-2" title="Let in by a whole-domain entry">via domain</span>
+                                }
+                                @if (!row.IsDomain)
+                                {
+                                    <div class="text-muted small font-monospace" title="The ID that the audit log uses for this user">@row.AuditId</div>
+                                }
+                            </td>
+                            <td>
+                                @if (!row.IsDomain)
+                                {
+                                    <select class="form-select form-select-sm w-auto" value="@row.Role"
+                                            @onchange="e => SetRoleAsync(row, e.Value?.ToString())" disabled="@_busy">
+                                        <option value="@UserRole.Member">Member</option>
+                                        <option value="@UserRole.InstanceAdmin">Instance administrator</option>
+                                    </select>
+                                }
+                            </td>
+                            <td>
+                                @if (!row.IsDomain)
+                                {
+                                    @if (row.Enabled)
+                                    {
+                                        <span class="badge text-bg-success">enabled</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-secondary">disabled</span>
+                                    }
+                                }
+                            </td>
+                            <td class="small text-muted">
+                                @if (row.Record is { HasSignedIn: true } record)
+                                {
+                                    <text>last @record.LastSeenUtc.LocalDateTime.ToString("g") via @record.Provider</text>
+                                }
+                                else if (!row.IsDomain)
+                                {
+                                    <text>never signed in</text>
+                                }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                @if (!row.IsDomain)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary me-1"
+                                            @onclick="() => SetEnabledAsync(row, !row.Enabled)" disabled="@_busy">
+                                        @(row.Enabled ? "Disable" : "Enable")
+                                    </button>
+                                }
+                                @if (row.IsListed)
+                                {
+                                    @if (_confirmRemove == row.Email)
+                                    {
+                                        <button class="btn btn-sm btn-danger me-1" @onclick="() => RemoveAsync(row)" disabled="@_busy">Confirm</button>
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmRemove = null" disabled="@_busy">Cancel</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => _confirmRemove = row.Email" disabled="@_busy">Remove</button>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="form-text mb-0">
+                <strong>Disable</strong> stops the user's console session, API keys and connected apps
+                within about a minute, and keeps them for when you enable the user again.
+                <strong>Remove</strong> takes the entry off the allow-list and also revokes the API keys
+                and connected-app approvals of every user who can no longer sign in. Their accounts
+                stay; you can delete them on <a href="admin/ui/all-accounts">All accounts</a>.
+                A removed user who is added again is a member, and must sign in with the same
+                provider account as before.
+            </p>
+        }
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<ConsoleUserRow>? _rows;
+    private string _newEntry = "";
+    private string? _confirmRemove;
+    private string? _message;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync() => _rows = await ConsoleUsers.ListAsync();
+
+    private async Task AddAsync()
+    {
+        var entry = _newEntry;
+        await RunAsync(async actor =>
+        {
+            var error = await ConsoleUsers.AddAsync(actor, entry);
+            if (error is null)
+                _newEntry = "";
+            return (error, $"Added {entry.Trim()}.");
+        });
+    }
+
+    private async Task SetRoleAsync(ConsoleUserRow row, string? value)
+    {
+        if (!Enum.TryParse<UserRole>(value, out var role))
+            return;
+        await RunAsync(async actor => (await ConsoleUsers.SetRoleAsync(actor, row.Email, role), $"Changed the role of {row.Email}."));
+    }
+
+    private async Task SetEnabledAsync(ConsoleUserRow row, bool enabled) =>
+        await RunAsync(async actor => (await ConsoleUsers.SetEnabledAsync(actor, row.Email, enabled),
+            enabled ? $"Enabled {row.Email}." : $"Disabled {row.Email}."));
+
+    private async Task RemoveAsync(ConsoleUserRow row)
+    {
+        _confirmRemove = null;
+        await RunAsync(async actor => (await ConsoleUsers.RemoveAsync(actor, row.Email), $"Removed {row.Email}."));
+    }
+
+    private async Task RunAsync(Func<ConsoleActor?, Task<(string? Error, string Success)>> action)
+    {
+        _busy = true;
+        _message = null;
+        _error = null;
+        try
+        {
+            // ConsoleUsers checks the live role of the actor for each change.
+            var (error, success) = await action(await Access.ResolveAsync(AuthState));
+            if (error is null)
+                _message = success;
+            else
+                _error = error;
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

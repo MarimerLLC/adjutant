@@ -118,6 +118,9 @@
             "unverified" => "Your identity provider reports that email address as unverified.",
             "noemail" => "Your identity provider did not supply an email address.",
             "subject" => "That email address is already bound to a different provider account.",
+            "authority" => "That email address is bound to an account at a different identity provider. " +
+                           "The sign-in provider settings changed since your first sign-in.",
+            "disabled" => "An administrator disabled your access to this console.",
             "unclaimable" => "This server has no allow-list and no claim code is outstanding. Restart it to issue one.",
             "unconfigured" => "That sign-in provider is not configured.",
             "unknownprovider" => "Unknown sign-in provider.",
@@ -162,7 +165,8 @@
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, "admin"),
-            new(ClaimTypes.Role, "Administrator"),
+            // A token session is always the instance administrator.
+            new(ClaimTypes.Role, nameof(UserRole.InstanceAdmin)),
             new(AdminOidc.ProviderClaimType, AdminSessionPolicy.TokenProvider),
             // Binds the session to this token: replacing the token ends it (AdminSessionPolicy).
             new(AdminSessionPolicy.TokenFingerprintClaimType, AdminTokens.Fingerprint ?? "")

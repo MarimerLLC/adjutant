@@ -126,10 +126,15 @@ public class Program
         // Add Adjutant core services (providers, tools, account registry)
         builder.Services.AddSingleton<HttpMcpCallerContextAccessor>();
         builder.Services.AddSingleton<IMcpCallerContextAccessor>(sp => sp.GetRequiredService<HttpMcpCallerContextAccessor>());
+        // A disabled user's accounts stop for MCP tools too (AccountActivity).
+        builder.Services.AddSingleton<IAccountOwnerStatus, UserStoreOwnerStatus>();
         builder.Services.AddAdjutantCore();
 
         // Register admin services
-        builder.Services.AddSingleton<IAccountConfigurationService, AccountConfigurationService>();
+        // One instance serves accounts and provider records, so both use the same file lock.
+        builder.Services.AddSingleton<AccountConfigurationService>();
+        builder.Services.AddSingleton<IAccountConfigurationService>(sp => sp.GetRequiredService<AccountConfigurationService>());
+        builder.Services.AddSingleton<IProviderConfigurationService>(sp => sp.GetRequiredService<AccountConfigurationService>());
         builder.Services.AddSingleton<DeviceCodeAuthManager>();
         builder.Services.AddSingleton<GoogleOAuthManager>();
         // Cancelled before an account's credentials are cleared (AccountConfigurationService).
@@ -163,6 +168,14 @@ public class Program
         builder.Services.AddSingleton<PendingAdminSignInStore>();
         builder.Services.AddSingleton<AdminSignInProcessor>();
         builder.Services.AddSingleton<IAdminAuthConfigurationService, AdminAuthConfigurationService>();
+
+        // Console roles: every console decision (ConsoleAccess), user management and its audit log.
+        builder.Services.AddSingleton<ConsoleAccess>();
+        builder.Services.AddSingleton<ConsoleAudit>();
+        builder.Services.AddSingleton<IUserCredentialRevoker, UserCredentialRevoker>();
+        // One guarded change at a time on Users and Settings, so the last-admin check holds.
+        builder.Services.AddSingleton<ConsoleChangeGate>();
+        builder.Services.AddSingleton<ConsoleUsers>();
 
         // Background sweeper for the attachment store (uploads land here only
         // in HTTP mode, so eviction is HTTP-side too).
@@ -206,7 +219,8 @@ public class Program
                 .RequireAuthenticatedUser())
             .AddPolicy(McpApiKeyHandler.OptionalPolicyName, policy => policy
                 .AddAuthenticationSchemes(McpOAuthSetup.BearerScheme)
-                .RequireAssertion(_ => true));
+                .RequireAssertion(_ => true))
+            .AddConsolePolicies();
 
         // Configure MCP server with HTTP/SSE transport and register tools
         var requireMcpCredential = builder.Configuration.GetValue("Adjutant:Mcp:RequireApiKey", true);
@@ -348,6 +362,7 @@ public class Program
         app.ConfigureMcpProtection();
         app.ConfigureMcpOAuth();
         app.ConfigureAdminAuth();
+        app.MigrateProviderRecords();
 
         app.Start();
 

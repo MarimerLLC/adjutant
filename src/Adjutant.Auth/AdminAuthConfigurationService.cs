@@ -219,7 +219,12 @@ public sealed class AdminAuthConfigurationService : IAdminAuthConfigurationServi
         }
         else
         {
-            root = new JsonObject();
+            // A file that this version creates has no accounts, so there is nothing to move to
+            // provider records: mark the upgrade as done.
+            root = new JsonObject
+            {
+                ["Adjutant"] = new JsonObject { [ConfigurationPaths.ProviderRecordsMigratedKey] = true }
+            };
         }
 
         if (root["AdminAuth"] is not JsonObject adminAuth)

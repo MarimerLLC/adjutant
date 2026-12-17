@@ -176,7 +176,7 @@ public class AddM365AccountCommand : AsyncCommand<AddM365AccountCommand.Settings
                 { "Permissions", PermissionPrompt.ToConfigNode(permissions) }
             };
 
-            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount);
+            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount, adjutantSection);
 
             adjutantSection["Accounts"] = accounts;
             configDict["Adjutant"] = adjutantSection;

@@ -115,25 +115,22 @@ public class DeviceCodeAuthManager : IPendingSignInCanceller
             ?? account.ProviderConfig.GetValueOrDefault("clientId")
             ?? throw new InvalidOperationException($"Account '{account.Id}' is missing ClientId in ProviderConfig.");
 
-        // Start from the base scopes for the provider, plus offline_access for refresh tokens.
-        // DeviceCodeAuthManager handles both M365 and Outlook.com personal accounts;
-        // both share the same base scopes (OutlookComScopes.Default is the common subset).
-        var scopeList = new List<string>(Adjutant.Core.Constants.OutlookComScopes.Default)
-        {
-            "offline_access"
-        };
-
         // Check if any JSON calendar accounts reference this account for OneDrive access
         var allAccounts = await _accountRegistry.GetAllAccountsAsync();
         var needsFilesRead = CredentialDelegation.FindBorrowers(allAccounts, account).Count > 0;
 
+        // The configured scopes are the limit; see AccountScopes.ForMicrosoftSignIn.
+        var scopes = Adjutant.Core.Providers.AccountScopes.ForMicrosoftSignIn(account, needsFilesRead);
         if (needsFilesRead)
         {
-            scopeList.Add("Files.Read");
-            _logger.LogInformation("Including Files.Read scope for account {AccountId} (needed by JSON calendar accounts)", account.Id);
+            if (Adjutant.Core.Providers.AccountScopes.IncludesFilesRead(scopes))
+                _logger.LogInformation("Including Files.Read scope for account {AccountId} (needed by JSON calendar accounts)", account.Id);
+            else
+                _logger.LogWarning(
+                    "Account {AccountId} lends its credential to JSON calendar accounts, but its scopes do not include " +
+                    "Files.Read. Add Files.Read to the scopes of the account or its provider record to let them read OneDrive.",
+                    account.Id);
         }
-
-        var scopes = scopeList.ToArray();
 
         var flowCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var flowState = new AuthFlowState

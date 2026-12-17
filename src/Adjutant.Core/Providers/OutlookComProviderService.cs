@@ -53,10 +53,11 @@ public class OutlookComProviderService : IOutlookComProviderService
             throw new ProviderOperationException($"Account '{accountId}' is missing tenantId or clientId in its configuration");
         }
 
+        // The scopes the account (or its provider record) limits it to; else the defaults.
         var token = await _authService.GetTokenSilentlyAsync(
             tenantId,
             clientId,
-            DefaultScopes,
+            AccountScopes.Resolve(account, DefaultScopes),
             accountId,
             cancellationToken);
 

@@ -169,7 +169,10 @@ Adjutant.StdioServer
 
 ### HTTP Server (Containerized)
 
-For remote or shared deployments. Includes a Blazor admin UI and health check endpoint.
+For remote or shared deployments. Includes a Blazor console and health check endpoint. Several
+people can share one server: each member manages their own accounts, keys and connected apps, and
+an instance administrator manages users and shared provider settings (provider records). See
+[Console roles](docs/security.md#console-roles).
 
 ```bash
 # Run directly

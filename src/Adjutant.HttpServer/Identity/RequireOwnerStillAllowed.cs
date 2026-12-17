@@ -10,10 +10,10 @@ namespace Adjutant.HttpServer.Identity;
 
 /// <summary>
 /// An OAuth access token is only as good as the console sign-in that approved it. On every MCP
-/// request the owner it names must still pass the console's own rules (still on the allow-list, same
-/// bound provider subject; for a Development token login, token login still allowed), and OAuth must
-/// still be offered at all. So removing someone from the allow-list cuts their connected apps off at
-/// once instead of when their refresh token runs out.
+/// request the owner it names must still pass the console's own rules (still on the allow-list, not
+/// disabled by an administrator, same bound provider subject; for a Development token login, token
+/// login still allowed), and OAuth must still be offered at all. So removing or disabling someone cuts
+/// their connected apps off at once instead of when their refresh token runs out.
 /// </summary>
 internal sealed class RequireOwnerStillAllowed(
     OAuthAvailability availability,

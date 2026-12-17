@@ -2,6 +2,7 @@ using Spectre.Console;
 using Spectre.Console.Cli;
 using Adjutant.Core.Services;
 using Adjutant.Core.Configuration;
+using Adjutant.Core.Security;
 using System.Text.Json;
 using System.ComponentModel;
 
@@ -13,6 +14,7 @@ namespace Adjutant.Cli.Commands;
 public class AddGoogleAccountCommand : AsyncCommand<AddGoogleAccountCommand.Settings>
 {
     private readonly IGoogleAuthenticationService _authService;
+    private readonly PasswordProtector _passwordProtector;
 
     public class Settings : CommandSettings
     {
@@ -21,9 +23,10 @@ public class AddGoogleAccountCommand : AsyncCommand<AddGoogleAccountCommand.Sett
         public string? ConfigPath { get; init; }
     }
 
-    public AddGoogleAccountCommand(IGoogleAuthenticationService authService)
+    public AddGoogleAccountCommand(IGoogleAuthenticationService authService, PasswordProtector passwordProtector)
     {
         _authService = authService;
+        _passwordProtector = passwordProtector;
     }
 
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings)
@@ -182,7 +185,7 @@ public class AddGoogleAccountCommand : AsyncCommand<AddGoogleAccountCommand.Sett
                 { "permissions", PermissionPrompt.ToConfigNode(permissions) }
             };
 
-            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount);
+            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount, adjutantSection, _passwordProtector.Unprotect);
 
             adjutantSection["Accounts"] = accounts;
             configDict["Adjutant"] = adjutantSection;

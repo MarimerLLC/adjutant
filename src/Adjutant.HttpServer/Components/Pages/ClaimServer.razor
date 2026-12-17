@@ -114,14 +114,16 @@
         }
 
         await AdminAuthConfig.AddAllowedEmailAsync(pending.Email);
-        AdminUsers.RecordSignIn(pending.Email, pending.Provider, pending.Subject);
+        AdminUsers.RecordSignIn(pending.Email, pending.Provider, pending.Subject, pending.Authority);
+        // The person who claims a fresh server is its instance administrator.
+        AdminUsers.SetRole(pending.Email, UserRole.InstanceAdmin);
 
         // Spend the code and the pending identity only once the claim has actually succeeded.
         ClaimCode.Consume();
         Pending.Consume(PendingToken);
 
         var principal = AdminSignInProcessor.BuildAdminPrincipal(
-            pending.Email, pending.Provider, pending.Subject);
+            pending.Email, pending.Provider, pending.Subject, UserRole.InstanceAdmin);
 
         await httpContext.SignInAsync(
             CookieAuthenticationDefaults.AuthenticationScheme,

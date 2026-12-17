@@ -191,7 +191,8 @@
         _redirectHost = redirect.IsDefaultPort ? redirect.Host : $"{redirect.Host}:{redirect.Port}";
         _loopback = redirect.IsLoopback;
         if (_canApprove)
-            _accounts = (await McpAccountSelection.ListAsync(AccountRegistry, AdminSessionPolicy.GetOwner(user)))
+            _accounts = (await McpAccountSelection.ListAsync(AccountRegistry, AdminSessionPolicy.GetOwner(user),
+                    AdminUsers.IsInstanceAdmin(AdminSessionPolicy.GetOwner(user))))
                 .OrderBy(a => a.DisplayName).ToList();
     }
 }

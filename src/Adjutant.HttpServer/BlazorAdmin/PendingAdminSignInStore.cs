@@ -13,6 +13,9 @@ public sealed record PendingAdminSignIn
     public required string Provider { get; init; }
     public string? Subject { get; init; }
 
+    /// <summary>The OIDC authority of the provider at the time of the sign-in.</summary>
+    public string? Authority { get; init; }
+
     /// <summary>Local path to continue to once the claim succeeds, e.g. an MCP client's authorization request.</summary>
     public string? ReturnUrl { get; init; }
 
@@ -34,7 +37,7 @@ public sealed class PendingAdminSignInStore
     private readonly ConcurrentDictionary<string, PendingAdminSignIn> _pending = new(StringComparer.Ordinal);
 
     /// <summary>Stores a pending identity and returns the opaque token that retrieves it.</summary>
-    public string Add(string email, string provider, string? subject, string? returnUrl = null)
+    public string Add(string email, string provider, string? subject, string? returnUrl = null, string? authority = null)
     {
         Sweep();
 
@@ -44,6 +47,7 @@ public sealed class PendingAdminSignInStore
             Email = email,
             Provider = provider,
             Subject = subject,
+            Authority = authority,
             ReturnUrl = returnUrl,
             CreatedUtc = DateTimeOffset.UtcNow
         };

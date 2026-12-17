@@ -7,9 +7,11 @@
 @using Adjutant.Core.Services
 @using Adjutant.HttpServer.BlazorAdmin
 @inject IAccountConfigurationService ConfigService
+@inject IProviderConfigurationService ProviderService
 @inject NavigationManager Navigation
 @inject PasswordProtector PasswordProtector
 @inject AuthenticationStateProvider AuthenticationState
+@inject ConsoleAccess Access
 
 <h1 class="mb-4">
     <i class="bi bi-plus-circle me-2"></i>Add Account
@@ -66,9 +68,14 @@ else
             </div>
         </div>
 
+        <ProviderRecordPicker Records="_records" Model="_model" OnChanged="OnProviderRecordChanged" AllowInline="@(!_isMember)" />
+
         @* Provider-specific fields *@
         @switch (_model.Provider.ToLowerInvariant())
         {
+            case "microsoft365" or "outlook.com" or "google" when _model.UsesProviderRecord:
+                break;
+
             case "microsoft365":
                 <div class="row">
                     <div class="col-md-6 mb-3">
@@ -126,22 +133,34 @@ else
                     </div>
                 </div>
                 <div class="row">
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label">IMAP Host</label>
-                        <InputText class="form-control" @bind-Value="_model.ImapHost" />
-                    </div>
-                    <div class="col-md-2 mb-3">
-                        <label class="form-label">IMAP Port</label>
-                        <InputNumber class="form-control" @bind-Value="_model.ImapPort" />
-                    </div>
-                    <div class="col-md-3 mb-3">
-                        <label class="form-label">SMTP Host</label>
-                        <InputText class="form-control" @bind-Value="_model.SmtpHost" />
-                    </div>
-                    <div class="col-md-1 mb-3">
-                        <label class="form-label">Port</label>
-                        <InputNumber class="form-control" @bind-Value="_model.SmtpPort" />
-                    </div>
+                    @if (!_model.IsSetByProvider("imapHost"))
+                    {
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">IMAP Host</label>
+                            <InputText class="form-control" @bind-Value="_model.ImapHost" />
+                        </div>
+                    }
+                    @if (!_model.IsSetByProvider("imapPort"))
+                    {
+                        <div class="col-md-2 mb-3">
+                            <label class="form-label">IMAP Port</label>
+                            <InputNumber class="form-control" @bind-Value="_model.ImapPort" />
+                        </div>
+                    }
+                    @if (!_model.IsSetByProvider("smtpHost"))
+                    {
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label">SMTP Host</label>
+                            <InputText class="form-control" @bind-Value="_model.SmtpHost" />
+                        </div>
+                    }
+                    @if (!_model.IsSetByProvider("smtpPort"))
+                    {
+                        <div class="col-md-1 mb-3">
+                            <label class="form-label">Port</label>
+                            <InputNumber class="form-control" @bind-Value="_model.SmtpPort" />
+                        </div>
+                    }
                 </div>
                 <details class="mb-3">
                     <summary class="text-muted small mb-2">Advanced — folder names</summary>
@@ -175,21 +194,24 @@ else
                 break;
 
             case "exchange":
-                <ExchangeAccountFields Model="_model" />
+                <ExchangeAccountFields Model="_model" ShowEwsUrl="@(!_model.IsSetByProvider("ewsUrl"))" />
                 break;
 
             case "dav":
                 <div class="row">
-                    <div class="col-md-4 mb-3">
-                        <label class="form-label">Preset</label>
-                        <InputSelect class="form-select" @bind-Value="_model.DavPreset" @bind-Value:after="OnDavPresetChanged">
-                            <option value="icloud">iCloud</option>
-                            <option value="icloud-cn">iCloud (China)</option>
-                            <option value="fastmail">Fastmail</option>
-                            <option value="nextcloud">Nextcloud</option>
-                            <option value="generic">Custom / Generic</option>
-                        </InputSelect>
-                    </div>
+                    @if (!_model.UsesProviderRecord)
+                    {
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Preset</label>
+                            <InputSelect class="form-select" @bind-Value="_model.DavPreset" @bind-Value:after="OnDavPresetChanged">
+                                <option value="icloud">iCloud</option>
+                                <option value="icloud-cn">iCloud (China)</option>
+                                <option value="fastmail">Fastmail</option>
+                                <option value="nextcloud">Nextcloud</option>
+                                <option value="generic">Custom / Generic</option>
+                            </InputSelect>
+                        </div>
+                    }
                     <div class="col-md-4 mb-3">
                         <label class="form-label">Username</label>
                         <InputText class="form-control" @bind-Value="_model.Username" placeholder="@GetDavUsernamePlaceholder(_model.DavPreset)" />
@@ -219,14 +241,20 @@ else
                     </div>
                 </div>
                 <div class="row">
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label">CalDAV URL</label>
-                        <InputText class="form-control" @bind-Value="_model.CalDavUrl" placeholder="@GetDavCalDavPlaceholder(_model.DavPreset)" />
-                    </div>
-                    <div class="col-md-6 mb-3">
-                        <label class="form-label">CardDAV URL</label>
-                        <InputText class="form-control" @bind-Value="_model.CardDavUrl" placeholder="@GetDavCardDavPlaceholder(_model.DavPreset)" />
-                    </div>
+                    @if (!_model.IsDavUrlSetByProvider("caldavUrl"))
+                    {
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">CalDAV URL</label>
+                            <InputText class="form-control" @bind-Value="_model.CalDavUrl" placeholder="@GetDavCalDavPlaceholder(_model.DavPreset)" />
+                        </div>
+                    }
+                    @if (!_model.IsDavUrlSetByProvider("carddavUrl"))
+                    {
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">CardDAV URL</label>
+                            <InputText class="form-control" @bind-Value="_model.CardDavUrl" placeholder="@GetDavCardDavPlaceholder(_model.DavPreset)" />
+                        </div>
+                    }
                 </div>
                 break;
 
@@ -248,7 +276,8 @@ else
                 <div class="mb-3">
                     <label class="form-label">Source</label>
                     <InputSelect class="form-select" @bind-Value="_model.JsonSource">
-                        <option value="local">Local file path</option>
+                        @* Only an instance administrator can read local files (the server checks it too). *@
+                        <option value="local" disabled="@_isMember">Local file path@(_isMember ? " (administrator only)" : "")</option>
                         <option value="onedrive">OneDrive via Microsoft Graph</option>
                     </InputSelect>
                 </div>
@@ -390,11 +419,40 @@ else
     private bool _success;
     private bool _submitting;
     private List<AccountInfo> _microsoftAccounts = [];
+    private IReadOnlyList<ProviderDefinition> _allRecords = [];
+    private List<ProviderDefinition> _records = [];
+
+    /// <summary>True for a member: provider records only, and no local JSON files.</summary>
+    private bool _isMember = true;
 
     protected override async Task OnInitializedAsync()
     {
-        _model.Owner = AdminSessionPolicy.GetOwner((await AuthenticationState.GetAuthenticationStateAsync()).User);
+        var actor = await Access.ResolveAsync(AuthenticationState);
+        _isMember = !ConsoleAccess.IsInstanceAdmin(actor);
+        // Every account belongs to the one who creates it. The admin token has no address, so
+        // its accounts are legacy shared accounts.
+        _model.Owner = actor is null ? null : ConsoleAccess.OwnerForNewAccount(actor);
         await LoadMicrosoftAccountsAsync();
+        await LoadProviderRecordsAsync();
+    }
+
+    private async Task LoadProviderRecordsAsync()
+    {
+        try
+        {
+            _allRecords = await ProviderService.GetAllProvidersAsync();
+        }
+        catch
+        {
+            // Non-critical: without records, the form asks for the provider settings.
+        }
+    }
+
+    private void OnProviderRecordChanged(ProviderDefinition? record)
+    {
+        _model.SelectProviderRecord(record);
+        if (_model.Provider == "dav" && record is null)
+            ApplyDavPresetDefaults();
     }
 
     private async Task LoadMicrosoftAccountsAsync()
@@ -416,6 +474,10 @@ else
     private void OnProviderSelected(string provider)
     {
         _model.Provider = provider;
+        _records = _allRecords
+            .Where(r => r.Enabled && ProviderTypes.AreSame(r.Type, provider) &&
+                        r.OrganizationId == _model.OrganizationId)
+            .ToList();
 
         // Set default domains for known providers
         _model.Domains = provider switch
@@ -433,6 +495,13 @@ else
 
         if (provider == "dav")
             ApplyDavPresetDefaults();
+
+        if (_isMember)
+            _model.JsonSource = "onedrive";
+
+        // With exactly one record for the type, use it: most users then type only their own values.
+        if (_records.Count == 1)
+            _model.SelectProviderRecord(_records[0]);
     }
 
     private void OnDavPresetChanged() => ApplyDavPresetDefaults();
@@ -452,6 +521,7 @@ else
     private void ClearProvider()
     {
         _model = new CreateAccountFormModel { Owner = _model.Owner };
+        _records = [];
         _error = null;
         _success = false;
     }
@@ -464,14 +534,27 @@ else
 
         try
         {
+            var actor = await Access.ResolveAsync(AuthenticationState);
+            if (actor is null)
+            {
+                _error = "Your console access has ended. Sign in again.";
+                return;
+            }
+            _model.Owner = ConsoleAccess.OwnerForNewAccount(actor);
             var accountInfo = _model.ToAccountInfo(PasswordProtector);
 
             // Server-side validation
             var (idValid, idError) = AccountValidation.ValidateAccountId(accountInfo.Id);
             if (!idValid) { _error = idError; return; }
 
-            var (cfgValid, cfgError) = AccountValidation.ValidateProviderConfig(accountInfo.Provider, accountInfo.ProviderConfig);
+            var (cfgValid, cfgError) = AccountValidation.ValidateAccountWithProvider(accountInfo, _model.SelectedProvider);
             if (!cfgValid) { _error = cfgError; return; }
+
+            if (ConsoleAccess.CheckAccountSettings(actor, accountInfo, _model.SelectedProvider) is { } settingsError)
+            {
+                _error = settingsError;
+                return;
+            }
 
             await ConfigService.AddAccountAsync(accountInfo);
             _success = true;

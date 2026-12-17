@@ -10,8 +10,13 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Adjutant.HttpServer.Security;
 
+/// <param name="users">
+/// Read when a caller context is built, so a credential of a user who is no longer an enabled
+/// instance administrator loses the legacy shared scope at once.
+/// </param>
 internal sealed class HttpMcpCallerContextAccessor(
     IHttpContextAccessor http,
+    IAdminUserStore users,
     ILogger<HttpMcpCallerContextAccessor> logger) : IMcpCallerContextAccessor
 {
     private readonly AsyncLocal<McpCallerContext?> _activeCaller = new();
@@ -54,6 +59,9 @@ internal sealed class HttpMcpCallerContextAccessor(
     public async Task<T> RunAsAsync<T>(McpCallerContext caller, Func<Task<T>> action)
     {
         ArgumentNullException.ThrowIfNull(caller);
+        // The role may have changed since the link was made; read it again.
+        if (caller.UserId is { } owner)
+            caller = caller with { IsInstanceAdmin = users.IsInstanceAdmin(owner) };
         var previous = _activeCaller.Value;
         _activeCaller.Value = caller;
         try
@@ -66,7 +74,7 @@ internal sealed class HttpMcpCallerContextAccessor(
         }
     }
 
-    private static McpCallerContext? GetCaller(ClaimsPrincipal? principal)
+    private McpCallerContext? GetCaller(ClaimsPrincipal? principal)
     {
         if (principal?.Identity is not ClaimsIdentity { IsAuthenticated: true } identity)
             return null;
@@ -74,14 +82,21 @@ internal sealed class HttpMcpCallerContextAccessor(
         var allowedAccounts = identity.FindAll(McpAccountSelection.ClaimType).Select(c => c.Value).ToArray();
         if (identity.AuthenticationType == McpApiKeyHandler.SchemeName
             && identity.FindFirst(McpApiKeyHandler.KeyIdClaimType)?.Value is { } keyId)
-            return new McpCallerContext(identity.FindFirst(McpApiKeyHandler.OwnerClaimType)?.Value,
+        {
+            var owner = identity.FindFirst(McpApiKeyHandler.OwnerClaimType)?.Value;
+            return new McpCallerContext(owner,
                 keyId, allowedAccounts,
-                identity.FindFirst(McpApiKeyHandler.OrganizationClaimType)?.Value ?? AccountInfo.DefaultOrganizationId);
+                identity.FindFirst(McpApiKeyHandler.OrganizationClaimType)?.Value ?? AccountInfo.DefaultOrganizationId,
+                IsInstanceAdmin: owner is not null && users.IsInstanceAdmin(owner));
+        }
 
         if (identity.FindFirst(Claims.Subject)?.Value is { } subject
             && identity.GetAuthorizationId() is { } authorizationId)
-            return new McpCallerContext(subject == AuthorizationEndpoint.AdminTokenSubject ? null : subject,
-                authorizationId, allowedAccounts);
+        {
+            var owner = subject == AuthorizationEndpoint.AdminTokenSubject ? null : subject;
+            return new McpCallerContext(owner, authorizationId, allowedAccounts,
+                IsInstanceAdmin: owner is not null && users.IsInstanceAdmin(owner));
+        }
 
         return null;
     }

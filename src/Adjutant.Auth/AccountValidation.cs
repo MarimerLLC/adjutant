@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Adjutant.Core.Models;
+using Adjutant.Core.Providers;
 
 namespace Adjutant.Auth;
 
@@ -210,6 +211,108 @@ public static partial class AccountValidation
         {
             if (!config.Any(kv => kv.Key.Equals("oneDrivePath", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(kv.Value)))
                 return (false, "ProviderConfig is missing required key 'oneDrivePath' for onedrive source.");
+        }
+
+        return (true, null);
+    }
+
+    // ── Provider records ─────────────────────────────────────────────
+
+    /// <summary>
+    /// Validates an account that may refer to a provider record. Without
+    /// <see cref="AccountInfo.ProviderId"/>, this is <see cref="ValidateProviderConfig"/> on the
+    /// inline config. With it, the record must exist, be enabled and fit the account's type,
+    /// every host that the account sets must be allowed, and the merged config must be complete.
+    /// </summary>
+    /// <param name="provider">The record that the account names, or null when it was not found.</param>
+    /// <param name="allowDisabled">True when the account already used this record, so a disabled record does not block an edit.</param>
+    public static (bool IsValid, string? Error) ValidateAccountWithProvider(
+        AccountInfo account, ProviderDefinition? provider, bool allowDisabled = false)
+    {
+        if (string.IsNullOrWhiteSpace(account.ProviderId))
+            return ValidateProviderConfig(account.Provider, account.ProviderConfig);
+
+        switch (EffectiveProviderConfig.CheckLink(account, provider))
+        {
+            case ProviderLinkStatus.Missing:
+                return (false, $"Provider record '{account.ProviderId}' was not found.");
+            case ProviderLinkStatus.TypeMismatch:
+                return (false, $"Provider record '{account.ProviderId}' is for {provider!.Type} accounts, not {account.Provider}.");
+            case ProviderLinkStatus.Disabled when !allowDisabled:
+                return (false, $"Provider record '{account.ProviderId}' is disabled.");
+        }
+
+        var merged = EffectiveProviderConfig.Merge(account.ProviderConfig, provider!, out var rejected);
+        if (rejected.Count > 0)
+            return (false,
+                $"Provider record '{account.ProviderId}' does not allow the host in {string.Join(", ", rejected)}. " +
+                "Use a host from the record's allowed hosts, or ask an administrator to add it.");
+
+        return ValidateProviderConfig(account.Provider, merged);
+    }
+
+    /// <summary>Validates a provider record ID. Same rules as an account ID.</summary>
+    public static (bool IsValid, string? Error) ValidateProviderId(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return (false, "Provider record ID is required.");
+        if (!SlugRegex().IsMatch(id))
+            return (false, "Provider record ID must contain only lowercase letters, digits, hyphens, and underscores.");
+        return (true, null);
+    }
+
+    /// <summary>
+    /// Validates a provider record: ID, name, type, the settings that the type needs, and the
+    /// allowed hosts.
+    /// </summary>
+    /// <param name="requireSecret">True when a Google record must carry a client secret.</param>
+    public static (bool IsValid, string? Error) ValidateProviderDefinition(ProviderDefinition provider, bool requireSecret = true)
+    {
+        var (idValid, idError) = ValidateProviderId(provider.Id);
+        if (!idValid)
+            return (false, idError);
+        if (string.IsNullOrWhiteSpace(provider.DisplayName))
+            return (false, "Display name is required.");
+
+        var type = ProviderTypes.Normalize(provider.Type);
+        if (type is null)
+            return (false, $"Unknown provider type '{provider.Type}'. Known types: {string.Join(", ", ProviderTypes.All)}.");
+
+        string? Setting(string key) =>
+            provider.Settings.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+
+        switch (type)
+        {
+            case ProviderTypes.Microsoft365 or ProviderTypes.OutlookCom:
+                if (Setting("clientId") is null) return (false, "Client ID is required.");
+                if (Setting("tenantId") is null) return (false, "Tenant ID is required.");
+                break;
+            case ProviderTypes.Google:
+                if (Setting("clientId") is null) return (false, "Client ID is required.");
+                if (requireSecret && string.IsNullOrEmpty(provider.ClientSecret)) return (false, "Client secret is required.");
+                break;
+        }
+
+        if (!string.IsNullOrEmpty(provider.ClientSecret) && !ProviderTypes.IsOAuth(type))
+            return (false, "Only Microsoft and Google provider records have a client secret.");
+
+        foreach (var (key, value) in provider.Settings)
+        {
+            if (string.IsNullOrWhiteSpace(value) || !EffectiveProviderConfig.IsHostKey(type, key))
+                continue;
+            if (EffectiveProviderConfig.ExtractHost(value) is null)
+                return (false, $"Setting '{key}' does not contain a valid host.");
+            if (key.EndsWith("Url", StringComparison.OrdinalIgnoreCase) && !key.Equals("icsUrl", StringComparison.OrdinalIgnoreCase) &&
+                (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
+                return (false, $"Setting '{key}' must be an HTTPS URL.");
+        }
+
+        if (provider.AllowedHosts.Count > 0 && !ProviderTypes.IsCredentialOnly(type))
+            return (false, "Allowed hosts apply only to IMAP, Exchange, CalDAV/CardDAV and ICS provider records.");
+        foreach (var host in provider.AllowedHosts)
+        {
+            if (ProviderDefinition.ValidateHostPattern(host) is { } error)
+                return (false, error);
         }
 
         return (true, null);

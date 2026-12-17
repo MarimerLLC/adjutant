@@ -133,6 +133,73 @@ public class AdminUserStoreTests
     }
 
     [TestMethod]
+    public void RecordSignIn_BindsTheAuthorityAtTheFirstSignIn_AndRecognizesItAgain()
+    {
+        var store = CreateStore();
+
+        Assert.AreEqual(AdminSignInResult.FirstSignIn,
+            store.RecordSignIn("someone@example.com", "google", "sub-1", "https://accounts.google.com"));
+        Assert.AreEqual("https://accounts.google.com", store.Find("someone@example.com")!.Authority);
+        Assert.AreEqual(AdminSignInResult.Recognized,
+            store.RecordSignIn("someone@example.com", "google", "sub-1", "https://accounts.google.com"));
+    }
+
+    [TestMethod]
+    public void RecordSignIn_RefusesADifferentAuthority_AndKeepsTheBoundOne()
+    {
+        // An administrator points the provider at an issuer that they control. It can assert the
+        // bound subject, so the subject check alone does not stop the sign-in.
+        var store = CreateStore();
+        store.RecordSignIn("someone@example.com", "google", "sub-1", "https://accounts.google.com");
+
+        Assert.AreEqual(AdminSignInResult.AuthorityMismatch,
+            store.RecordSignIn("someone@example.com", "google", "sub-1", "https://idp.attacker.example"));
+
+        var reloaded = CreateStore();
+        Assert.AreEqual("https://accounts.google.com", reloaded.Find("someone@example.com")!.Authority);
+        Assert.AreEqual(AdminSignInResult.AuthorityMismatch,
+            reloaded.RecordSignIn("someone@example.com", "google", "sub-1", "https://idp.attacker.example"));
+    }
+
+    [TestMethod]
+    public void RecordSignIn_AdoptsAnAuthorityWhenNoneWasBound()
+    {
+        // A record from before the authority check has a subject but no authority.
+        var store = CreateStore();
+        store.RecordSignIn("someone@example.com", "google", "sub-1");
+        Assert.IsNull(store.Find("someone@example.com")!.Authority);
+
+        Assert.AreEqual(AdminSignInResult.Recognized,
+            store.RecordSignIn("someone@example.com", "google", "sub-1", "https://accounts.google.com"));
+        Assert.AreEqual("https://accounts.google.com", store.Find("someone@example.com")!.Authority);
+        Assert.AreEqual(AdminSignInResult.AuthorityMismatch,
+            store.RecordSignIn("someone@example.com", "google", "sub-1", "https://other.example"));
+    }
+
+    [TestMethod]
+    public void RecordSignIn_ComparesNormalizedAuthorities()
+    {
+        var store = CreateStore();
+        store.RecordSignIn("someone@example.com", "microsoft", "sub-1", "https://login.microsoftonline.com/tenant-a/v2.0");
+
+        Assert.AreEqual(AdminSignInResult.Recognized,
+            store.RecordSignIn("someone@example.com", "microsoft", "sub-1", " HTTPS://Login.MicrosoftOnline.com/tenant-a/v2.0/ "));
+        Assert.AreEqual(AdminSignInResult.AuthorityMismatch,
+            store.RecordSignIn("someone@example.com", "microsoft", "sub-1", "https://login.microsoftonline.com/tenant-b/v2.0"),
+            "the path names the tenant, so it is part of the authority");
+    }
+
+    [TestMethod]
+    public void NormalizeAuthority_TrimsAndLowerCasesTheSchemeAndHostOnly()
+    {
+        Assert.AreEqual("https://accounts.google.com", AdminUserStore.NormalizeAuthority(" https://Accounts.Google.COM/ "));
+        Assert.AreEqual("https://idp.example/Realm", AdminUserStore.NormalizeAuthority("HTTPS://IDP.example:443/Realm/"));
+        Assert.AreEqual("https://idp.example:8443", AdminUserStore.NormalizeAuthority("https://idp.example:8443"));
+        Assert.IsNull(AdminUserStore.NormalizeAuthority("  "));
+        Assert.IsNull(AdminUserStore.NormalizeAuthority(null));
+    }
+
+    [TestMethod]
     public void Remove_UnbindsTheSubject()
     {
         var store = CreateStore();

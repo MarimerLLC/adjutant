@@ -47,7 +47,11 @@ public class GoogleOAuthManager : IPendingSignInCanceller
     /// <summary>
     /// Generate a Google OAuth consent URL and store the state token for later validation.
     /// </summary>
-    public string GetAuthorizationUrl(string accountId, string clientId, string clientSecret, string redirectUri)
+    /// <param name="startedBy">The console actor who starts the consent. The callback checks
+    /// again that this actor may still sign in to the account.</param>
+    public string GetAuthorizationUrl(
+        string accountId, string clientId, string clientSecret, string redirectUri,
+        Adjutant.HttpServer.BlazorAdmin.ConsoleActor startedBy)
     {
         var flow = CreateFlow(clientId, clientSecret);
 
@@ -58,6 +62,8 @@ public class GoogleOAuthManager : IPendingSignInCanceller
             Generation = _cancellations.GetValueOrDefault(accountId),
             ClientId = clientId,
             ClientSecret = clientSecret,
+            StartedBy = startedBy.Email,
+            StartedByToken = startedBy.IsTokenSession,
             CreatedAt = DateTimeOffset.UtcNow
         };
 
@@ -74,6 +80,20 @@ public class GoogleOAuthManager : IPendingSignInCanceller
 
         return authUrl.Build().AbsoluteUri;
     }
+
+    /// <summary>
+    /// Finds who started the consent of a state token, without using the token. Null when the
+    /// state is unknown or expired.
+    /// </summary>
+    public PendingGoogleSignIn? FindPending(string state) =>
+        _pendingStates.TryGetValue(state, out var pending)
+            ? new PendingGoogleSignIn(pending.AccountId, pending.StartedBy, pending.StartedByToken)
+            : null;
+
+    /// <summary>
+    /// Removes a state token so that nobody can use it.
+    /// </summary>
+    public void Discard(string state) => _pendingStates.TryRemove(state, out _);
 
     /// <summary>
     /// Exchange an authorization code for tokens and store them.
@@ -161,6 +181,13 @@ public class GoogleOAuthManager : IPendingSignInCanceller
         public int Generation { get; init; }
         public required string ClientId { get; init; }
         public required string ClientSecret { get; init; }
+        public string? StartedBy { get; init; }
+        public bool StartedByToken { get; init; }
         public DateTimeOffset CreatedAt { get; init; }
     }
 }
+
+/// <summary>
+/// The account of a pending Google consent and the console actor who started it.
+/// </summary>
+public sealed record PendingGoogleSignIn(string AccountId, string? StartedBy, bool StartedByToken);

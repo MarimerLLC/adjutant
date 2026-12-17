@@ -17,7 +17,12 @@ public class AdjutantConfiguration
     /// List of configured accounts
     /// </summary>
     public List<AccountInfo> Accounts { get; set; } = new();
-    
+
+    /// <summary>
+    /// Provider records that accounts refer to with <see cref="AccountInfo.ProviderId"/>.
+    /// </summary>
+    public List<ProviderDefinition> Providers { get; set; } = new();
+
     /// <summary>
     /// Telemetry configuration
     /// </summary>

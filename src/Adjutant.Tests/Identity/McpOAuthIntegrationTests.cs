@@ -538,12 +538,16 @@ public sealed class McpOAuthIntegrationTests
     public async Task Disconnecting_a_shared_client_registration_only_revokes_the_callers_grants()
     {
         ConfigureOwnedAccounts();
+        // Both addresses are on the allow-list when the server starts, so the role upgrade makes
+        // both of them instance administrators. Make the other user a member, as a user that an
+        // administrator adds after the upgrade is. Then only the owner reaches the legacy account.
+        _app.Services.GetRequiredService<IAdminUserStore>().SetRole(OtherOwner, UserRole.Member);
         var first = await ConnectAndGetTokensAsync();
         var second = await ConnectAndGetTokensAsync(owner: OtherOwner);
         await using var firstClient = await OpenToolClientAsync(first.AccessToken);
         await using var secondClient = await OpenToolClientAsync(second.AccessToken);
         await AssertAccountListAsync(firstClient, "own", "own-excluded", "shared");
-        await AssertAccountListAsync(secondClient, "other", "shared");
+        await AssertAccountListAsync(secondClient, "other");
 
         var connected = _app.Services.GetRequiredService<ConnectedApps>();
         var app = (await connected.ListAsync(AdjutantApp.Owner)).Single();
@@ -557,7 +561,7 @@ public sealed class McpOAuthIntegrationTests
         Assert.IsEmpty(await connected.ListAsync(AdjutantApp.Owner));
         Assert.AreEqual(HttpStatusCode.Unauthorized, (await PostToolsListAsync("Bearer " + first.AccessToken)).StatusCode);
         Assert.AreEqual(HttpStatusCode.BadRequest, (await RefreshAsync(first.RefreshToken!)).StatusCode);
-        await AssertAccountListAsync(secondClient, "other", "shared");
+        await AssertAccountListAsync(secondClient, "other");
         Assert.AreEqual(HttpStatusCode.OK, (await RefreshAsync(second.RefreshToken!)).StatusCode);
     }
 
@@ -571,10 +575,16 @@ public sealed class McpOAuthIntegrationTests
         var app = (await connected.ListAsync(subject: null)).Single();
         CollectionAssert.AreEquivalent(new[] { AdjutantApp.Owner, OtherOwner }, app.ApprovedBy.ToArray());
 
-        // Only a session signed in with the admin token is offered the action.
+        // Only an instance administrator (by role, or the admin token) is offered the action.
+        var users = _app.Services.GetRequiredService<IAdminUserStore>();
+        users.SetRole(AdjutantApp.Owner, UserRole.Member);
         var owner = _app.CreateBrowser();
         await owner.Http.GetAsync($"{AdjutantApp.TestSignInPath}?email={Uri.EscapeDataString(AdjutantApp.Owner)}&returnUrl=/admin/ui/access");
         StringAssert.DoesNotMatch(await owner.Http.GetStringAsync("/admin/ui/access"), new System.Text.RegularExpressions.Regex("for all users"));
+        users.SetRole(OtherOwner, UserRole.InstanceAdmin);
+        var other = _app.CreateBrowser();
+        await other.Http.GetAsync($"{AdjutantApp.TestSignInPath}?email={Uri.EscapeDataString(OtherOwner)}&returnUrl=/admin/ui/access");
+        StringAssert.Contains(await other.Http.GetStringAsync("/admin/ui/access"), "Disconnect for all users");
         var admin = _app.CreateBrowser();
         await admin.Http.GetAsync($"{AdjutantApp.TestSignInPath}?provider={AdminSessionPolicy.TokenProvider}&returnUrl=/admin/ui/access");
         StringAssert.Contains(await admin.Http.GetStringAsync("/admin/ui/access"), "Disconnect for all users");

@@ -44,8 +44,15 @@ public static class ServiceCollectionExtensions
 
         // Every client that connects to a configured host goes through the SSRF guard. The guarded
         // handlers set UseProxy = false, so the guard checks the target and not a proxy.
-        services.AddHttpClient("IcsProvider")
-            .ConfigurePrimaryHttpMessageHandler(sp => GuardedHandler(sp));
+        // The ICS service follows redirects itself, so each hop is checked against the account's
+        // provider record (IcsProviderService.FetchIcsAsync).
+        services.AddHttpClient(IcsProviderService.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+            {
+                var handler = GuardedHandler(sp);
+                handler.AllowAutoRedirect = false;
+                return handler;
+            });
 
         // EWS uses the platform TLS stack (Schannel on Windows), which supports the
         // cipher suites required by some on-premises Exchange/IIS installations. The handler is
@@ -85,6 +92,7 @@ public static class ServiceCollectionExtensions
         // Register account registry
         services.AddSingleton<IAccountRegistry, AccountRegistry>();
         services.TryAddSingleton<IMcpCallerContextAccessor, UnrestrictedMcpCallerContextAccessor>();
+        services.TryAddSingleton<IAccountOwnerStatus, AllOwnersEnabled>();
         services.AddKeyedSingleton<IAccountRegistry, McpAccountRegistry>(McpAccountRegistry.ServiceKey);
 
         // Attachment store (in-memory; eviction sweeper is registered by the

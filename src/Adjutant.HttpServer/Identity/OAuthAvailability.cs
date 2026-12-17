@@ -16,7 +16,7 @@ internal sealed class OAuthAvailability(
 {
     public bool IsAvailable =>
         Evaluate(server.CurrentValue, adminAuth.CurrentValue, environment.IsDevelopment(),
-            adminUsers.HasRecordedSignIn(adminAuth.CurrentValue.ConfiguredProviderSchemes()));
+            adminAuth.CurrentValue.HasReachableInstanceAdmin(adminUsers.List()));
 
     /// <summary>
     /// OAuth is offered when the MCP endpoint is protected at all, OAuth isn't switched off, and

@@ -187,6 +187,49 @@ public sealed class FileMcpKeyStore : IMcpKeyStore
         }
     }
 
+    public bool RevokeAsAdministrator(string id)
+    {
+        lock (_gate)
+        {
+            var index = _keys.FindIndex(k => k.Id == id && k.IsActive);
+            if (index < 0)
+                return false;
+
+            _keys[index] = _keys[index] with { RevokedUtc = _time.GetUtcNow() };
+            Save();
+            _logger.LogInformation("Revoked MCP API key {KeyId} as an administrator", id);
+            return true;
+        }
+    }
+
+    public int RevokeAllOwnedBy(string owner)
+    {
+        var normalized = AdminEmailAllowList.Normalize(owner);
+        if (normalized is null)
+            return 0;
+
+        lock (_gate)
+        {
+            var now = _time.GetUtcNow();
+            var count = 0;
+            for (var i = 0; i < _keys.Count; i++)
+            {
+                if (_keys[i].IsActive && string.Equals(_keys[i].Owner, normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    _keys[i] = _keys[i] with { RevokedUtc = now };
+                    count++;
+                }
+            }
+
+            if (count > 0)
+            {
+                Save();
+                _logger.LogInformation("Revoked {Count} MCP API key(s) of a removed user", count);
+            }
+            return count;
+        }
+    }
+
     public McpApiKey? Validate(string? presentedSecret, Func<McpApiKey, bool>? isAllowed = null)
     {
         if (string.IsNullOrWhiteSpace(presentedSecret))

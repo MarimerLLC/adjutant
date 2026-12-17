@@ -1,6 +1,6 @@
 @page "/admin/ui/settings"
 @rendermode InteractiveServer
-@attribute [Authorize]
+@attribute [Authorize(Policy = ConsolePolicies.InstanceAdmin)]
 @using Adjutant.Auth
 @using Adjutant.Core.Configuration
 @using Adjutant.Core.Security
@@ -11,6 +11,10 @@
 @inject IOptionsMonitor<AdjutantConfiguration> ServerConfig
 @inject IAdminUserStore AdminUsers
 @inject PasswordProtector PasswordProtector
+@inject ConsoleAccess Access
+@inject ConsoleAudit Audit
+@inject AuthenticationStateProvider AuthState
+@inject ConsoleChangeGate ChangeGate
 
 <h1 class="mb-4"><i class="bi bi-gear me-2"></i>Console Settings</h1>
 
@@ -105,54 +109,13 @@
     </div>
 </div>
 
-<!-- Allowed administrators -->
+<!-- Who may sign in: managed on the Users page, so the allow-list has one place. -->
 <div class="card mb-4">
     <div class="card-header"><i class="bi bi-people me-1"></i>Who may sign in</div>
     <div class="card-body">
-        @if (_allowedEmails.Count == 0)
-        {
-            <div class="alert alert-warning py-2">
-                <i class="bi bi-exclamation-triangle me-1"></i>
-                The allow-list is empty. The next sign-in will go through the claim flow.
-            </div>
-        }
-        else
-        {
-            <table class="table table-sm align-middle">
-                <tbody>
-                    @foreach (var entry in _allowedEmails)
-                    {
-                        <tr>
-                            <td class="font-monospace">
-                                @entry
-                                @if (entry.StartsWith('@'))
-                                {
-                                    <span class="badge text-bg-secondary ms-2">whole domain</span>
-                                }
-                            </td>
-                            <td class="text-muted small">@LastSeen(entry)</td>
-                            <td class="text-end">
-                                <button class="btn btn-sm btn-outline-danger"
-                                        @onclick="() => RemoveEmailAsync(entry)" disabled="@_busy">
-                                    Remove
-                                </button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        }
-
-        <div class="input-group" style="max-width: 460px;">
-            <input class="form-control" @bind="_newEmail"
-                   placeholder="someone@example.com or @@example.com" />
-            <button class="btn btn-outline-primary" @onclick="AddEmailAsync" disabled="@_busy">
-                <i class="bi bi-plus-lg me-1"></i>Add
-            </button>
-        </div>
-        <div class="form-text">
-            Removing someone ends their open session within about a minute — no restart needed.
-        </div>
+        <p class="mb-0">
+            Add and remove users, and set their roles, on the <a href="admin/ui/users">Users</a> page.
+        </p>
     </div>
 </div>
 
@@ -188,9 +151,6 @@
     private string _clientSecret = "";
     private bool _hasStoredSecret;
 
-    private List<string> _allowedEmails = [];
-    private string _newEmail = "";
-
     private string? _message;
     private string? _error;
     private bool _busy;
@@ -216,7 +176,7 @@
     protected override async Task OnInitializedAsync()
     {
         SelectScheme(_scheme);
-        await ReloadEmailsAsync();
+        await Task.CompletedTask;
     }
 
     private void SelectScheme(string scheme)
@@ -228,15 +188,6 @@
         _clientId = provider?.ClientId ?? "";
         _clientSecret = "";
         _hasStoredSecret = !string.IsNullOrWhiteSpace(provider?.ClientSecret);
-    }
-
-    private async Task ReloadEmailsAsync() =>
-        _allowedEmails = [.. await AdminAuthConfig.GetAllowedEmailsAsync()];
-
-    private string LastSeen(string entry)
-    {
-        var user = AdminUsers.Find(entry);
-        return user is null ? "" : $"last signed in {user.LastSeenUtc.LocalDateTime:g} via {user.Provider}";
     }
 
     private async Task SaveProviderAsync()
@@ -260,6 +211,7 @@
                 : PasswordProtector.Protect(_clientSecret);
 
             await AdminAuthConfig.SetProviderAsync(_scheme, _authority, _clientId, secret);
+            Audit.SettingChanged(_actor!, "sign-in provider " + _scheme, "saved");
 
             _clientSecret = "";
             _hasStoredSecret = true;
@@ -271,46 +223,70 @@
     private async Task RemoveProviderAsync() =>
         await RunAsync(async () =>
         {
-            await AdminAuthConfig.RemoveProviderAsync(_scheme);
-            SelectScheme(_scheme);
+            var scheme = _scheme;
+            // One guarded change at a time, on this page and on Users (ConsoleChangeGate): two
+            // changes cannot each pass the check and together lock everyone out.
+            var removed = await ChangeGate.RunAsync(async () =>
+            {
+                // Removing the provider that the last instance administrator signs in with, while
+                // token login is off, would leave nobody who can get back in.
+                var config = AdminAuth.CurrentValue;
+                var schemesAfter = config.ConfiguredProviderSchemes()
+                    .Where(s => !string.Equals(s, scheme, StringComparison.OrdinalIgnoreCase)).ToList();
+                var users = AdminUsers.List();
+                if (!config.LocksOut(users) && config.LocksOut(users, providerSchemesAfter: schemesAfter))
+                    return false;
+
+                await AdminAuthConfig.RemoveProviderAsync(scheme);
+                // The next guarded change must see the provider gone.
+                await ChangeGate.WaitForReloadAsync(c => !c.ConfiguredProviderSchemes()
+                    .Contains(scheme, StringComparer.OrdinalIgnoreCase));
+                return true;
+            });
+
+            if (!removed)
+            {
+                _error = LockOutMessage;
+                return;
+            }
+
+            Audit.SettingChanged(_actor!, "sign-in provider " + scheme, "removed");
+            SelectScheme(scheme);
             _message = "Provider removed.";
-        });
-
-    private async Task AddEmailAsync()
-    {
-        var candidate = _newEmail;
-        if (AdminEmailAllowList.Normalize(candidate) is null)
-        {
-            _error = "Enter an email address, or @example.com for a whole domain.";
-            return;
-        }
-
-        await RunAsync(async () =>
-        {
-            _message = await AdminAuthConfig.AddAllowedEmailAsync(candidate)
-                ? $"Added {candidate}."
-                : $"{candidate} was already on the list.";
-            _newEmail = "";
-            await ReloadEmailsAsync();
-        });
-    }
-
-    private async Task RemoveEmailAsync(string entry) =>
-        await RunAsync(async () =>
-        {
-            await AdminAuthConfig.RemoveAllowedEmailAsync(entry);
-            await ReloadEmailsAsync();
-            _message = _allowedEmails.Count == 0
-                ? $"Removed {entry}. The allow-list is now empty — the next sign-in will need a claim code."
-                : $"Removed {entry}.";
         });
 
     private async Task SetTokenLoginAsync(bool? allow) =>
         await RunAsync(async () =>
         {
-            await AdminAuthConfig.SetAllowTokenLoginAsync(allow);
+            var saved = await ChangeGate.RunAsync(async () =>
+            {
+                // The same guard as on the Users page: token login can be turned off only while an
+                // instance administrator can sign in with a provider.
+                var config = AdminAuth.CurrentValue;
+                var users = AdminUsers.List();
+                if (!config.LocksOut(users) && config.LocksOut(users, allowTokenLoginAfter: allow))
+                    return false;
+
+                await AdminAuthConfig.SetAllowTokenLoginAsync(allow);
+                await ChangeGate.WaitForReloadAsync(c => c.AllowTokenLogin == allow);
+                return true;
+            });
+
+            if (!saved)
+            {
+                _error = LockOutMessage;
+                return;
+            }
+
+            Audit.SettingChanged(_actor!, "token login", allow switch { null => "set to automatic", true => "turned on", false => "turned off" });
             _message = "Token login setting saved.";
         });
+
+    private ConsoleActor? _actor;
+
+    private const string LockOutMessage =
+        "This would leave no way into the console: no instance administrator could sign in with a provider, " +
+        "and admin token login would be off. Make sure an instance administrator has signed in with a provider first.";
 
     private async Task RunAsync(Func<Task> action)
     {
@@ -319,6 +295,14 @@
         _error = null;
         try
         {
+            // The page policy ran when the page opened; check the live role again for each change.
+            _actor = await Access.ResolveAsync(AuthState);
+            if (!ConsoleAccess.IsInstanceAdmin(_actor))
+            {
+                _error = "Only an instance administrator can change the settings.";
+                return;
+            }
+
             await action();
         }
         catch (Exception ex)

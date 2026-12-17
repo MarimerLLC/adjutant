@@ -98,16 +98,21 @@ public class TestAccountCommand : AsyncCommand<TestAccountCommand.Settings>
                 return 1;
             }
 
+            // Merge the provider record (ProviderId) as the server does. Stop when it cannot be used.
+            var effective = AccountConfigurationEntry.Resolve(account, adjutantElement, _passwordProtector);
+            if (AccountConfigurationEntry.ReportIfUnusable(effective))
+                return 1;
+
             // Get provider config - try both PascalCase and camelCase
-            if (!account.TryGetValue("ProviderConfig", out var providerConfigElem) &&
-                !account.TryGetValue("providerConfig", out providerConfigElem))
+            if (effective.Status == ProviderLinkStatus.None &&
+                !account.ContainsKey("ProviderConfig") && !account.ContainsKey("providerConfig"))
             {
                 AnsiConsole.MarkupLine($"[red]Error: Account missing ProviderConfig.[/]");
                 return 1;
             }
 
             var providerConfig = new Dictionary<string, string>(
-                AccountConfigJson.ReadProviderConfig(providerConfigElem),
+                effective.Account.ProviderConfig,
                 StringComparer.OrdinalIgnoreCase);
 
             return provider.ToLowerInvariant() switch

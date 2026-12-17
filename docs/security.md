@@ -13,7 +13,7 @@ The HTTP server exposes three surfaces with independent protection:
 | `/` (MCP protocol), `/attachments/*` | MCP API key — `Authorization: Bearer <key>` or `X-Api-Key: <key>` — or an MCP OAuth access token issued by this server |
 | `/attachments/links/{token}` | None beyond the token: a single-use, 5-minute link made by an authenticated call to `create_attachment_upload_link` or `create_attachment_download_link`, acting as that caller |
 | `/connect/*`, `/.well-known/oauth-*` | MCP OAuth authorization server; only offered while an admin sign-in provider is configured |
-| `/admin/*` (REST API) | Admin token — `ADJUTANT_ADMIN_TOKEN`, or the one generated at first start; tailnet only (see below) |
+| `/admin/*` (REST API) | Admin token — `ADJUTANT_ADMIN_TOKEN`, or the one generated at first start; tailnet only (see below). The token acts as the instance administrator (see [Console roles](#console-roles)) |
 | `/admin/ui/*` (Blazor console) | Session cookie, issued after OIDC sign-in or admin-token login (admin-token login from the tailnet only) |
 | `/health`, `/health/ready` | Anonymous (Kubernetes probes) |
 
@@ -98,16 +98,17 @@ the registration and federates only the *sign-in* to the admin console's provide
   the server's own network.
 - **Audience-bound tokens** (RFC 8707). Tokens are issued only for this server's MCP endpoint and
   only accepted there. Access tokens last 1 hour; refresh tokens 14 days and rotate on use.
-- **Revalidated on every request.** An OAuth token's owner must still be on the allow-list, with the
-  same bound provider subject, and OAuth must still be offered; otherwise the request gets `401`.
-  The token's own entry and the approval it came from must also still be valid in `identity.db`.
+- **Revalidated on every request.** An OAuth token's owner must still be on the allow-list, not
+  disabled by an administrator, with the same bound provider subject, and OAuth must still be
+  offered; otherwise the request gets `401`. The token's own entry and the approval it came from
+  must also still be valid in `identity.db`.
 - **Disconnect.** **MCP Access** lists the apps approved by the signed-in user. **Disconnect**
   revokes that user's grants and tokens for the app. It can connect again through the consent page.
-- **Disconnect for all users.** A console session signed in with the admin token is the instance
-  admin. Its **MCP Access** page lists the apps of every user, and **Disconnect for all users**
+- **Disconnect for all users.** An instance administrator (by role, or a session signed in with
+  the admin token) sees the apps of every user on **MCP Access**. **Disconnect for all users**
   revokes every approval and token issued to the app, for example when a client is compromised.
-  Each user must connect the app and approve it again. When token login is off (it turns off after
-  the first provider sign-in), set `AdminAuth:AllowTokenLogin` to `true` to sign in with the token.
+  Each user must connect the app and approve it again. **Disconnect for me** revokes only the
+  administrator's own approval. The audit log records a disconnect for all users.
 - **Keys at rest.** Token signing and encryption keys are generated on first start and stored in
   `oauth-keys/`, encrypted with the DataProtection keyring, unless supplied through configuration.
   Clients, approvals and refresh tokens are in `identity.db`; token values are stored hashed by
@@ -122,25 +123,54 @@ refresh. An account owned by someone else returns the same error as an unknown a
 accessible account outside the selected scope, the server returns an authorization error.
 [Per-account permissions](#per-account-permissions) govern which operations are allowed.
 
-Accounts and keys created in the console after signing in with Google or Microsoft are assigned
-to that sign-in email. Removing the owner from the admin allow-list cuts off their owned keys
-and connected apps. A OneDrive calendar can use another account's Microsoft credentials only
-when both accounts have the same owner and organization.
+Accounts and keys that a user creates in the console after signing in with Google or Microsoft
+belong to that sign-in email. Removing the owner from the allow-list, or disabling the owner on
+the **Users** page, cuts off their owned keys and connected apps. A OneDrive calendar can use
+another account's Microsoft credentials only when both accounts have the same owner and
+organization, and the lending account is active.
 
-Accounts without an `Owner` remain in the legacy shared scope. Existing keys without an owner,
-keys from admin-token sessions, and an unassigned `ADJUTANT_MCP_KEY` can use only that scope.
-Existing OAuth approvals still work for their original user and can reach legacy shared
-accounts within their grant. The default organization is `default`.
+**Legacy shared scope.** An account without an `Owner` is in the legacy shared scope. Only these
+callers can reach it:
 
-Before adding more people to the allow-list, assign each private account an `Owner` in
-`Adjutant:Accounts` in `appsettings.json` and use an owned key or OAuth grant for its owner.
-Use the person's allow-listed sign-in email. Assign a OneDrive calendar and its lender to the
-same owner. When replacing an account with one for a different owner, use a new account ID and
-authenticate it again. Provider credential caches use the account ID. Removing an owned account
-deletes its stored tokens, including the macOS Keychain entry for Microsoft accounts. When an
-account is removed, or its owner or provider settings change, the server closes its IMAP
-connection, drops its cached feeds, files and in-memory Microsoft tokens, and cancels its
-pending sign-in. Account configuration and provider sign-in still use the instance admin console.
+- the stdio server;
+- an MCP credential without a user: a key without an owner (including a key created in an
+  admin-token session), `ADJUTANT_MCP_KEY` without `ADJUTANT_MCP_KEY_OWNER`, and an anonymous
+  caller when `Adjutant:Mcp:RequireApiKey` is `false`;
+- a key or OAuth approval of an enabled instance administrator.
+
+A member's key or OAuth approval cannot reach a legacy account. For a member, the account looks
+like an unknown account. The server reads the role when it builds the caller context of each
+request, so a demotion or a disable removes the access at once. An instance administrator gives a
+legacy account to a user with **Assign owner** (see [Console roles](#console-roles)). The default
+organization is `default`.
+
+Before you add more people, give each private account an owner. Use **Assign owner** on **All
+accounts**, or set `Owner` in `Adjutant:Accounts` in `appsettings.json` to the person's
+allow-listed sign-in email. Assign a OneDrive calendar and its lender to the same owner. When
+replacing an account with one for a different owner, use a new account ID and authenticate it
+again. Provider credential caches use the account ID. Removing an owned account deletes its stored
+tokens, including the macOS Keychain entry for Microsoft accounts. When an account is removed, or
+its owner or provider settings change, the server closes its IMAP connection, drops its cached
+feeds, files and in-memory Microsoft tokens, and cancels its pending sign-in.
+
+### Account states
+
+An MCP tool uses an account only when the account is active. The registry, the MCP tools and the
+console use the same rule. An account is active when all of these are true:
+
+- `Enabled` is true. The owner sets it on the account form.
+- `AdminDisabled` is not true. Only an instance administrator sets or clears it, on **All
+  accounts** or with `POST /admin/accounts/{id}/admin-disable` and `/admin-enable`. An edit by
+  the owner keeps it, so the owner cannot undo it.
+- The account's [provider record](#provider-records), if it names one, exists, is enabled and fits
+  the account.
+- The account's owner is not disabled on the **Users** page.
+
+`list_accounts(includeDisabled=true)` gives each account a `status`: `active`, `disabled` (by its
+owner), `disabledByAdministrator`, `providerUnavailable` or `ownerDisabled`. A tool call that names
+an inactive account fails with an error for that reason, so the caller can tell the user who can
+fix it. An account that belongs to another user still gives the same "not found" error as an
+unknown account.
 
 Files in the attachment cache belong to the caller who uploaded or fetched them. A fetched file
 also requires current access to its source account. Owned attachments have a 50 MiB limit per user
@@ -160,6 +190,22 @@ verified email addresses.
 - **Subject binding.** The provider's subject is pinned on first sign-in and required to match
   afterwards. The allow-list is by email, and an email address can be reassigned to a different
   person; without binding, that reassignment would inherit console access.
+- **Authority binding.** The first sign-in also pins the OIDC authority of the provider (its
+  `Authority` setting). A subject is unique only at one authority, so a later sign-in through a
+  different authority is refused, also when it presents the bound subject. Before the
+  comparison, the server trims the value, removes a trailing slash, and lower-cases the scheme and
+  the host; the path (for example an Entra tenant) must match. A record from before this check
+  takes the authority of its next sign-in. If you move a provider to a different authority (for
+  example from the Entra `common` endpoint to one tenant), every user that it bound is refused.
+  To let them in again, remove the `authority` value of their records in `admin-users.json` on
+  the host and restart.
+- **Removal keeps the binding.** Removing a user from the allow-list keeps their record, with the
+  provider, the authority and the subject. If the address is added again, it must sign in with
+  the same provider account. So an instance administrator cannot remove a member, add the address
+  again and bind their own identity to it, and cannot take over an address by pointing the
+  provider at an issuer that they control. The console has no action that resets a binding. When
+  an address passes to a new person, remove the record of that address from `admin-users.json` on
+  the host and restart.
 - **No cookie for an unauthorized identity.** The allow-list check runs inside the OIDC
   `OnTicketReceived` event, before any cookie is issued, so a refused sign-in leaves no session
   behind.
@@ -167,19 +213,161 @@ verified email addresses.
   a one-time code from the startup log. This is what stops a publicly reachable server from
   being claimed by whoever finds it first. The code alone grants nothing; it is only accepted
   alongside a provider-verified identity.
-- **Break-glass token login.** The admin token can log in to the console until the first
-  successful provider sign-in is recorded in `admin-users.json`, and is hidden automatically
-  from then on. A provider that is configured but has never worked does not turn it off, so a
-  mistake in the provider settings can't lock the operator out. It is compared in fixed time.
-  Override with `AdminAuth:AllowTokenLogin`, or from **Settings** in the console. It is never
-  accepted over Tailscale Funnel, only from inside the tailnet.
+- **Break-glass token login.** The admin token can log in to the console while the server has no
+  reachable instance administrator, and is hidden automatically while it has one. A reachable
+  instance administrator is enabled, on the allow-list, and has signed in before through a
+  provider that is configured now. A member's sign-in does not turn token login off. A provider
+  that is configured but has never worked does not turn it off either, so a mistake in the
+  provider settings can't lock the operator out. It is compared in fixed time. Override with
+  `AdminAuth:AllowTokenLogin`, or from **Settings** in the console. It is never accepted over
+  Tailscale Funnel, only from inside the tailnet.
+- **Disabled users are refused.** A user that an instance administrator disabled cannot sign in.
+  The refusal comes before the subject is bound or the visit is recorded.
 - **Client secrets encrypted at rest.** A secret entered through the console is protected with
   DataProtection before being written to `appsettings.json`, using the keyring in the data
   directory. Secrets set by hand or through environment variables remain plaintext and keep
   working, so both forms are accepted.
 
-Anyone who signs in to the console has full administrative control of every configured account.
-The allow-list is the whole authorization model — there are no console roles.
+### Console Roles
+
+Each address on the allow-list is a console user. `admin-users.json` keeps the role and the state
+of each user. There are two roles:
+
+- **Member.** Manages only their own accounts, MCP keys and connected apps.
+- **Instance administrator.** Also manages users, provider records and settings, and sees every
+  account as metadata.
+
+The file format also has `OrganizationAdmin`, for later multi-organization support. The console
+cannot give it, and the server treats it as a member. A session signed in with the admin token is
+always the instance administrator. The token has no email address, so accounts and keys that it
+creates have no owner: they are in the [legacy shared scope](#mcp-account-scoping).
+
+Roles give control-plane rights only. The console offers no role a way to read another user's
+mail, tokens, sign-in or MCP tools. This keeps honest administrators away from other users' data;
+it does not protect members from a dishonest one. An instance administrator configures the
+sign-in providers, the users and the provider records, which decide which server a member's
+password goes to, so an instance administrator must be someone the members trust with their
+accounts. The console blocks the direct ways to sign in as a member (remove and add the address
+again, or change the provider authority; see [Authority binding](#admin-console-sign-in)). It
+does not block the provider-record route: an instance administrator can point an IMAP, Exchange
+or DAV record at a server that they control and collect the password that a member enters for
+it. Members must trust instance administrators for this reason. Every console page and every `/admin/*` endpoint asks one component
+(`ConsoleAccess`) about the actor. It reads the role and the enabled state from the user store on
+each call, so a change applies at once.
+
+**Who becomes an instance administrator:**
+
+- **Upgrade.** The first start of a version with roles runs a one-time upgrade. Every address on
+  the allow-list at that moment, and every recorded user that the list admits (also through a
+  whole-domain entry), becomes an instance administrator. So nothing changes for current users.
+  The store then records that the upgrade ran. Addresses that you add later are members.
+- **Claim.** The person who claims a fresh server with the claim code is an instance administrator.
+- **No administrator left.** While the server has no instance administrator at all, the first
+  allow-listed user who signs in and has no user record yet becomes one. An example is an upgrade
+  with only a whole-domain entry on the list. Any enabled instance administrator on the allow-list
+  stops this, also one who has never signed in with a provider or whose provider was removed:
+  that administrator gets back in with the admin token, and a stranger from the domain must not
+  take the role first. An address that an administrator added on the **Users** page has a record,
+  so it keeps the role that it was given.
+- **Downgrade.** The roles and disable flags are also kept in `admin-users.roles.json`. A build
+  from before roles rewrites `admin-users.json` without them; the next start of a version with
+  roles restores them from that file instead of running the upgrade again (which would make every
+  listed member an instance administrator).
+
+**What a member can do:**
+
+- See, add, edit, sign in, sign out and delete their own accounts.
+- Use only enabled [provider records](#provider-records). A member cannot enter provider settings
+  on the account form. If no record exists for a type, the form tells the member to ask an
+  instance administrator.
+- Use a JSON account only with the OneDrive source. A local file path (`filePath`, and the local
+  source) is for instance administrators only, also when an account is updated.
+- Create and revoke their own MCP keys, and approve and disconnect their own apps.
+
+**What an instance administrator can do with another user's account:**
+
+- See its metadata: ID, owner, provider type, provider record, enabled state and sign-in state.
+- Disable it for its owner, and enable it again.
+- Sign it out (delete its stored tokens).
+- Delete it.
+
+An instance administrator never edits another user's account, never starts or finishes its
+sign-in, and never sees its tokens or device codes. The REST API returns `403` for those actions,
+and the console shows the account as not found.
+
+**Legacy accounts.** An instance administrator has full access to accounts without an owner.
+**Assign owner** on **All accounts** gives such an account to an enabled user on the allow-list.
+The account must use an enabled provider record, and must not read a local JSON file, because the
+new owner can then edit it. An account that has an owner never gets a new one; use a new account
+ID instead. While legacy accounts exist, **My accounts** shows an instance administrator a banner
+that lists them.
+
+**Navigation.** The console subtitle is "Console". The menu has **My accounts**, **Add account**
+and **MCP access**. An instance administrator also sees an **Administration** group: **Users**,
+**Providers**, **All accounts** and **Settings**. The server refuses those four pages to a member,
+also on navigation inside an open session.
+
+**MCP Access page.** A member sees only their own keys and apps. An instance administrator sees the
+keys of every user, with an **Owner** column, and can revoke any key (**Revoke as
+administrator**). An administrator never sees a key itself. The administrator also sees the apps
+of every user (see [MCP OAuth](#mcp-oauth)).
+
+**Users page.** The allow-list moved from **Settings** to **Users**. An instance administrator
+adds an address, or `@example.com` for a whole domain, and sets roles. A new address is a member.
+A role can be set before the user signs in for the first time. Each row shows the user's audit ID.
+
+- **Disable** stops the user at once. The user cannot sign in, the console session ends on the
+  next request, and an open console page ends within about a minute. The user's MCP API keys,
+  OAuth tokens and attachment links stop working, and the user's accounts become inactive
+  (`ownerDisabled`). Nothing is revoked, so **Enable** restores all of it.
+- **Remove** takes the entry off the allow-list. Every user who can no longer sign in after that
+  becomes a member and loses their MCP API keys (revoked) and their connected-app approvals and
+  tokens (revoked). Their user record stays, with its subject binding, and the **Users** page
+  does not show it. If the address is added again, it is a member, and it must sign in with the
+  same provider account as before. Their accounts stay. An instance administrator can delete them
+  on **All accounts**.
+
+**Last-admin guard.** The **Users** page and **Settings** refuse a change that would leave no way
+into the console. A change is refused when `AdminAuth:AllowTokenLogin` is `false`, an instance
+administrator can sign in now, and none could sign in after the change. The guard covers a role
+change, a disable, a removal, the removal of a sign-in provider, and turning token login off. In
+automatic mode (`null`), the token comes back when no reachable instance administrator is left,
+so that is not a lock-out.
+
+**Audit log.** Console administration writes log lines that start with `Audit:`. Each line names
+the actor and the target by audit ID, never by email address. A user's audit ID is `user-` and
+the first 12 hex digits of the SHA-256 of the normalized address. The admin token is
+`admin-token`. Account IDs and provider record IDs appear as they are. The log records these
+events: a user added, a role changed, a user disabled or enabled, a user removed (with the number
+of keys and approvals revoked), an account disabled or enabled by an administrator, another
+user's account signed out or deleted, an owner assigned, a provider record changed, a console
+setting changed, another user's key revoked, and an app disconnected for all users.
+
+**Google sign-in for an account.** The Google consent for an account must finish in the same
+browser and console session that started it. The callback refuses a consent that another session
+started, and checks again that the session may still sign in to the account. Without this check,
+someone could send the consent link to another person, and that person's Google sign-in would land
+on the sender's account.
+
+### Provider Records
+
+A provider record holds the settings that many accounts share: the app registration of Microsoft
+365, Outlook.com or Google, or the server of an IMAP, Exchange, DAV or ICS service. An account
+names a record with `ProviderId` and keeps only its own values. Only an instance administrator
+manages records, on the **Providers** page. See
+[Configuration](configuration.md#provider-records) for the schema and the merge rules.
+
+- **Members cannot enter provider settings.** A member must choose an enabled record, so a member
+  cannot bring an own app registration or an own server outside the record's rules.
+- **The client secret is write-only.** A Google record's client secret is encrypted with
+  DataProtection (`ENC:` prefix). The console never shows it again, and an empty field keeps it.
+  `GET /admin/providers` returns only `hasClientSecret`, and refuses non-administrators with `403`.
+- **Hosts.** On an IMAP, Exchange, DAV or ICS record, an account may set a host only when the
+  host matches the record's `AllowedHosts` or a host that the record sets itself. The
+  [network guard](#outbound-connections-ssrf) still applies below this list: `AllowedHosts` never
+  opens a private address. A private host must also be on `Adjutant:Network:AllowedPrivateHosts`.
+- **A disabled or missing record stops its accounts.** Every account that names such a record is
+  inactive. The registry loads it without provider settings, so it holds no secret.
 
 ### Session Handling
 
@@ -193,9 +381,11 @@ The allow-list is the whole authorization model — there are no console roles.
   redirects back as a top-level navigation, which Strict would strip the cookie from.
 - **Sliding 8-hour expiry.** An administrator working in the console is not signed out
   mid-task; an abandoned session closes.
-- **Live sessions are revalidated every minute.** Removing someone from the allow-list, or
-  turning off token login, ends their open console circuit rather than waiting out the cookie.
-  Subject-binding changes end it too.
+- **Sessions are checked on every request.** Removing someone from the allow-list, disabling
+  them, or turning off token login ends their session on the next request, rather than waiting
+  out the cookie. Subject-binding changes end it too. An open console circuit is rechecked every
+  minute. A changed role does not end the session: the next request gets the new role, and an
+  open circuit closes so that its next connection gets the new role.
 
 Changing `ExternalBaseUrl` from HTTP to HTTPS changes the cookie name, which signs everyone out
 once. That is expected.
@@ -388,7 +578,9 @@ public addresses:
 - **Allowlist.** To use a server on your own network, add its host name, IP address or CIDR
   network to `Adjutant:Network:AllowedPrivateHosts`
   (see [Configuration](configuration.md#private-network-hosts)). Any user who can set an
-  account's host can reach the hosts on the list, so keep it short.
+  account's host can reach the hosts on the list, so keep it short. A member can set a host only
+  through a [provider record's](#provider-records) `AllowedHosts`. That list does not open private
+  addresses: the network guard stays the floor below it.
 - **Unsubscribe links.** The email's sender picks the URL, so these requests are always
   public-only. The allowlist does not apply to them.
 - **Error messages.** A blocked connection reports the host name, not the addresses it resolved

@@ -114,7 +114,7 @@ internal static class AuthorizationEndpoint
         string[] allowedAccounts;
         try
         {
-            allowedAccounts = await McpAccountSelection.ResolveAsync(accounts, owner,
+            allowedAccounts = await McpAccountSelection.ResolveAsync(accounts, owner, adminUsers.IsInstanceAdmin(owner),
                 http.Request.Form[McpAccountSelection.ModeField].ToString(),
                 http.Request.Form[McpAccountSelection.AccountField]);
         }

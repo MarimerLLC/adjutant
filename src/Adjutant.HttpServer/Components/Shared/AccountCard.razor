@@ -1,5 +1,6 @@
 @using Adjutant.Core.Models
 @using Adjutant.Core.Services
+@using Adjutant.HttpServer.BlazorAdmin
 
 <div class="card account-card mb-3">
     <div class="card-body">
@@ -9,7 +10,13 @@
                     <i class="bi @GetProviderIcon(Account.Provider) me-2"></i>
                     @Account.DisplayName
                 </h5>
-                <p class="text-muted mb-1 small">@Account.Id</p>
+                <p class="text-muted mb-1 small">
+                    @Account.Id
+                    @if (IsLegacy)
+                    {
+                        <span class="badge text-bg-warning ms-1" title="No owner: a legacy shared account">legacy</span>
+                    }
+                </p>
                 @if (Account.Domains.Any())
                 {
                     <p class="text-muted mb-0 small">
@@ -19,7 +26,19 @@
                 }
             </div>
             <div class="text-end">
-                @if (!Account.Enabled)
+                @if (Account.AdminDisabled)
+                {
+                    <span class="badge bg-dark status-badge" title="An instance administrator disabled this account. Only an instance administrator can enable it again.">
+                        <i class="bi bi-slash-circle me-1"></i>Disabled by administrator
+                    </span>
+                }
+                else if (ProviderIssue is not null)
+                {
+                    <span class="badge bg-danger status-badge" title="The account is inactive until its provider record is fixed">
+                        <i class="bi bi-exclamation-octagon me-1"></i>@ProviderIssue
+                    </span>
+                }
+                else if (!Account.Enabled)
                 {
                     <span class="badge bg-secondary status-badge">Disabled</span>
                 }
@@ -146,8 +165,16 @@
     [Parameter]
     public string? FlowStatus { get; set; }
 
+    /// <summary>Why the account's provider record makes it inactive, or null when it is fine.</summary>
+    [Parameter]
+    public string? ProviderIssue { get; set; }
+
     [Parameter]
     public EventCallback<string> OnLogout { get; set; }
+
+    /// <summary>True for a legacy shared account (no owner). Only instance administrators see one here.</summary>
+    [Parameter]
+    public bool IsLegacy { get; set; }
 
     private bool _loggingOut;
 

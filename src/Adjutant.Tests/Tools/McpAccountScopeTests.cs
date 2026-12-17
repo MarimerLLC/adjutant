@@ -143,6 +143,7 @@ public class McpAccountScopeTests
 
     private sealed class ScopedCaller : IMcpCallerContextAccessor
     {
-        public McpCallerContext Current { get; } = new("owner", "credential", ["ALLOWED"]);
+        // A legacy key without an owner: it reaches the legacy accounts, limited to its list.
+        public McpCallerContext Current { get; } = new(null, "credential", ["ALLOWED"]);
     }
 }

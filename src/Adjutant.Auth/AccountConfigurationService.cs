@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Adjutant.Core.Configuration;
 using Adjutant.Core.Models;
+using Adjutant.Core.Providers;
+using Adjutant.Core.Security;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.Logging;
 
@@ -10,9 +12,11 @@ namespace Adjutant.Auth;
 /// <summary>
 /// Reads and writes account configuration directly to/from the appsettings.json file
 /// using System.Text.Json.Nodes for mutable DOM manipulation.
-/// Thread-safe via SemaphoreSlim for in-process concurrency.
+/// Thread-safe via SemaphoreSlim for in-process concurrency. Provider records
+/// (<c>Adjutant:Providers</c>) live in the same file and use the same lock; see
+/// AccountConfigurationService.Providers.cs.
 /// </summary>
-public sealed class AccountConfigurationService : IAccountConfigurationService
+public sealed partial class AccountConfigurationService : IAccountConfigurationService, IProviderConfigurationService
 {
     private static readonly JsonSerializerOptions WriteOptions = new()
     {
@@ -23,6 +27,7 @@ public sealed class AccountConfigurationService : IAccountConfigurationService
     private readonly ILogger<AccountConfigurationService> _logger;
     private readonly IM365AuthenticationService? _m365Auth;
     private readonly IReadOnlyList<IPendingSignInCanceller> _pendingSignIns;
+    private readonly PasswordProtector? _passwordProtector;
 
     /// <param name="m365Auth">
     /// The server's Microsoft sign-in service. When given, clearing or removing an account's
@@ -32,14 +37,19 @@ public sealed class AccountConfigurationService : IAccountConfigurationService
     /// The server's running sign-in flows. They are cancelled before an account's credentials are
     /// cleared, so a flow that finishes late cannot store tokens again.
     /// </param>
+    /// <param name="passwordProtector">
+    /// Encrypts the client secret of provider records. Without it, the service refuses to store a secret.
+    /// </param>
     public AccountConfigurationService(
         ILogger<AccountConfigurationService> logger,
         IM365AuthenticationService? m365Auth = null,
-        IEnumerable<IPendingSignInCanceller>? pendingSignIns = null)
+        IEnumerable<IPendingSignInCanceller>? pendingSignIns = null,
+        PasswordProtector? passwordProtector = null)
     {
         _logger = logger;
         _m365Auth = m365Auth;
         _pendingSignIns = pendingSignIns?.ToList() ?? [];
+        _passwordProtector = passwordProtector;
     }
 
     public async Task<IReadOnlyList<AccountInfo>> GetAllAccountsFromConfigAsync(CancellationToken ct = default)
@@ -74,6 +84,7 @@ public sealed class AccountConfigurationService : IAccountConfigurationService
                 throw new InvalidOperationException($"Account '{account.Id}' already exists.");
             if (account.Owner is not null && ConfigurationPaths.HasAccountCredentials(account.Id))
                 throw new InvalidOperationException($"Account '{account.Id}' has cached credentials. Choose a new account ID.");
+            CheckProviderLink(root, account, storedProviderId: null);
 
             accountsArray.Add(AccountInfoToNode(account));
             await WriteConfigAsync(root, ct);
@@ -99,13 +110,78 @@ public sealed class AccountConfigurationService : IAccountConfigurationService
 
             // An edit may have started before the operator reassigned the account.
             var current = accountsArray[index]?.AsObject();
+            CheckProviderLink(root, account, GetStringProperty(current, "ProviderId"));
             var updated = AccountInfoToNode(account);
             updated["Owner"] = GetStringProperty(current, "Owner");
             updated["OrganizationId"] = GetStringProperty(current, "OrganizationId") ?? AccountInfo.DefaultOrganizationId;
+            // Only SetAdminDisabledAsync changes an administrator's disable, so an edit by the
+            // owner can never clear it.
+            CopyAdminDisabled(current, updated);
             accountsArray[index] = updated;
             await WriteConfigAsync(root, ct);
 
             _logger.LogInformation("Updated account '{AccountId}'", account.Id);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    public async Task SetAdminDisabledAsync(string accountId, bool disabled, string? actorId, CancellationToken ct = default)
+    {
+        await _fileLock.WaitAsync(ct);
+        try
+        {
+            var (root, accountsArray) = await ReadConfigAsync(ct);
+            var index = FindAccountIndex(accountsArray, accountId);
+            if (index < 0)
+                throw new InvalidOperationException($"Account '{accountId}' not found.");
+
+            var node = accountsArray[index]!.AsObject();
+            RemoveProperty(node, "AdminDisabled");
+            RemoveProperty(node, "AdminDisabledBy");
+            RemoveProperty(node, "AdminDisabledUtc");
+            if (disabled)
+            {
+                node["AdminDisabled"] = true;
+                if (actorId is not null)
+                    node["AdminDisabledBy"] = actorId;
+                node["AdminDisabledUtc"] = DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            await WriteConfigAsync(root, ct);
+            _logger.LogInformation("Account '{AccountId}' admin-disabled flag set to {Disabled}", accountId, disabled);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    public async Task AssignOwnerAsync(string accountId, string owner, CancellationToken ct = default)
+    {
+        var normalized = AdminEmailAllowList.Normalize(owner)
+            ?? throw new ArgumentException("An owner email address is required.", nameof(owner));
+
+        await _fileLock.WaitAsync(ct);
+        try
+        {
+            var (root, accountsArray) = await ReadConfigAsync(ct);
+            var index = FindAccountIndex(accountsArray, accountId);
+            if (index < 0)
+                throw new InvalidOperationException($"Account '{accountId}' not found.");
+
+            var node = accountsArray[index]!.AsObject();
+            // An owned account is never given to someone else: its tokens belong to the owner.
+            // Use a new account ID for a new owner.
+            if (GetStringProperty(node, "Owner") is not null)
+                throw new InvalidOperationException($"Account '{accountId}' already has an owner.");
+
+            RemoveProperty(node, "Owner");
+            node["Owner"] = normalized;
+            await WriteConfigAsync(root, ct);
+            _logger.LogInformation("Assigned an owner to account '{AccountId}'", accountId);
         }
         finally
         {
@@ -206,20 +282,44 @@ public sealed class AccountConfigurationService : IAccountConfigurationService
         var json = await File.ReadAllTextAsync(configPath, ct);
         var root = JsonNode.Parse(json)?.AsObject() ?? new JsonObject();
 
-        // Navigate Adjutant → Accounts, creating if missing
-        if (root["Adjutant"] is not JsonObject adjutant)
-        {
-            adjutant = new JsonObject();
-            root["Adjutant"] = adjutant;
-        }
+        // Navigate Adjutant → Accounts, creating if missing. The configuration binder matches
+        // names case-insensitively, so a hand-edited file may say "adjutant" or "accounts": use
+        // that section instead of adding a second one, which would make the file unloadable.
+        var adjutant = GetAdjutantSection(root);
 
-        if (adjutant["Accounts"] is not JsonArray accounts)
+        if (GetChild(adjutant, "Accounts") is not JsonArray accounts)
         {
+            RemoveProperty(adjutant, "Accounts");
             accounts = new JsonArray();
             adjutant["Accounts"] = accounts;
         }
 
         return (root, accounts);
+    }
+
+    /// <summary>The <c>Adjutant</c> section, whatever the case of its name; created when missing.</summary>
+    private static JsonObject GetAdjutantSection(JsonObject root)
+    {
+        if (GetChild(root, "Adjutant") is JsonObject adjutant)
+            return adjutant;
+
+        RemoveProperty(root, "Adjutant");
+        adjutant = new JsonObject();
+        root["Adjutant"] = adjutant;
+        return adjutant;
+    }
+
+    /// <summary>The value of a property, matching its name case-insensitively as the configuration binder does.</summary>
+    private static JsonNode? GetChild(JsonObject obj, string name)
+    {
+        if (obj[name] is { } exact)
+            return exact;
+        foreach (var (key, value) in obj)
+        {
+            if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
+                return value;
+        }
+        return null;
     }
 
     private static async Task WriteConfigAsync(JsonObject root, CancellationToken ct)
@@ -264,6 +364,41 @@ public sealed class AccountConfigurationService : IAccountConfigurationService
     }
 
     /// <summary>
+    /// Removes a property in every spelling of its name (PascalCase, camelCase or any other case).
+    /// The configuration binder reads names case-insensitively, so two spellings of one name
+    /// would be duplicate keys and the file could no longer be loaded.
+    /// </summary>
+    private static void RemoveProperty(JsonObject node, string name)
+    {
+        foreach (var key in node.Select(kv => kv.Key)
+                     .Where(key => string.Equals(key, name, StringComparison.OrdinalIgnoreCase)).ToList())
+            node.Remove(key);
+    }
+
+    /// <summary>Sets a property, after removing every other spelling of its name.</summary>
+    private static void SetProperty(JsonObject node, string name, JsonNode? value)
+    {
+        RemoveProperty(node, name);
+        node[name] = value;
+    }
+
+    /// <summary>Copies the administrator's disable from the stored entry to its replacement.</summary>
+    private static void CopyAdminDisabled(JsonObject? from, JsonObject to)
+    {
+        to.Remove("AdminDisabled");
+        to.Remove("AdminDisabledBy");
+        to.Remove("AdminDisabledUtc");
+        if (GetBoolProperty(from, "AdminDisabled") != true)
+            return;
+
+        to["AdminDisabled"] = true;
+        if (GetStringProperty(from, "AdminDisabledBy") is { } by)
+            to["AdminDisabledBy"] = by;
+        if (GetStringProperty(from, "AdminDisabledUtc") is { } at)
+            to["AdminDisabledUtc"] = at;
+    }
+
+    /// <summary>
     /// Converts an AccountInfo to a JsonNode (always PascalCase output).
     /// </summary>
     private static JsonObject AccountInfoToNode(AccountInfo account)
@@ -281,6 +416,16 @@ public sealed class AccountConfigurationService : IAccountConfigurationService
             ["Permissions"] = PermissionsToNode(account.Permissions),
             ["ProviderConfig"] = DictionaryToNode(account.ProviderConfig)
         };
+        if (!string.IsNullOrWhiteSpace(account.ProviderId))
+            obj["ProviderId"] = account.ProviderId;
+        if (account.AdminDisabled)
+        {
+            obj["AdminDisabled"] = true;
+            if (account.AdminDisabledBy is not null)
+                obj["AdminDisabledBy"] = account.AdminDisabledBy;
+            if (account.AdminDisabledUtc is { } at)
+                obj["AdminDisabledUtc"] = at.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        }
         return obj;
     }
 
@@ -358,7 +503,14 @@ public sealed class AccountConfigurationService : IAccountConfigurationService
                 OrganizationId = GetStringProperty(obj, "OrganizationId") ?? AccountInfo.DefaultOrganizationId,
                 DisplayName = displayName,
                 Provider = provider,
+                ProviderId = GetStringProperty(obj, "ProviderId"),
                 Enabled = enabled,
+                AdminDisabled = GetBoolProperty(obj, "AdminDisabled") ?? false,
+                AdminDisabledBy = GetStringProperty(obj, "AdminDisabledBy"),
+                AdminDisabledUtc = DateTimeOffset.TryParse(GetStringProperty(obj, "AdminDisabledUtc"),
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var disabledAt)
+                    ? disabledAt
+                    : null,
                 Priority = priority,
                 Domains = domains,
                 Permissions = permissions,

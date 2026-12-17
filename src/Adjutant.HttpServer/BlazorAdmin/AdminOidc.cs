@@ -289,6 +289,29 @@ public sealed class AdminSignInProcessor
         _logger = logger;
     }
 
+    /// <summary>
+    /// While the server has no instance administrator at all (for example after an upgrade with
+    /// only a whole-domain entry on the allow-list), the first new user who signs in becomes one,
+    /// so the console is never left without an administrator. Any enabled instance administrator
+    /// on the allow-list stops it, also one who has not signed in yet or whose provider is not
+    /// configured now: that administrator gets back in with the admin token, and a stranger
+    /// from the domain must not take the role first. The check and the change are one step in
+    /// the store, so two sign-ins at the same time cannot both be promoted.
+    /// </summary>
+    private void PromoteWhenNoAdminIsLeft(string email, AdminAuthConfiguration config)
+    {
+        if (_users.GetRole(email) == UserRole.InstanceAdmin)
+            return;
+
+        if (_users.TryUpdate(email, user => user with { Role = UserRole.InstanceAdmin },
+                (before, _) => !config.HasListedInstanceAdmin(before)))
+        {
+            _logger.LogWarning(
+                "Audit: {Target} became an instance administrator: the first sign-in while the server had none",
+                UserAuditId.For(email));
+        }
+    }
+
     public static string LoginPathWithError(string error) => $"{LoginPath}?error={Uri.EscapeDataString(error)}";
 
     public Task OnTicketReceivedAsync(TicketReceivedContext context, string scheme)
@@ -330,7 +353,8 @@ public sealed class AdminSignInProcessor
                 return Deny(context, "unclaimable");
             }
 
-            var token = _pending.Add(normalizedEmail, scheme, subject, LocalReturnUrl.Sanitize(context.ReturnUri));
+            var token = _pending.Add(normalizedEmail, scheme, subject, LocalReturnUrl.Sanitize(context.ReturnUri),
+                config.GetProvider(scheme)?.Authority);
             _logger.LogInformation(
                 "A sign-in verified by {Scheme} is awaiting the claim code.", scheme);
 
@@ -346,10 +370,28 @@ public sealed class AdminSignInProcessor
             return Deny(context, "notallowed");
         }
 
-        if (_users.RecordSignIn(normalizedEmail, scheme, subject) == AdminSignInResult.SubjectMismatch)
-            return Deny(context, "subject");
+        // A disabled user is refused before the subject is bound or the visit recorded.
+        if (!_users.IsEnabled(normalizedEmail))
+        {
+            _logger.LogWarning("Refused admin sign-in via {Scheme}: the user is disabled.", scheme);
+            return Deny(context, "disabled");
+        }
 
-        context.Principal = BuildAdminPrincipal(normalizedEmail, scheme, subject);
+        // An address that an administrator added (it has a record) keeps the role it was given.
+        var provisioned = _users.Find(normalizedEmail) is not null;
+        // The authority from the configuration is the one that the handler used for this sign-in.
+        switch (_users.RecordSignIn(normalizedEmail, scheme, subject, config.GetProvider(scheme)?.Authority))
+        {
+            case AdminSignInResult.SubjectMismatch:
+                return Deny(context, "subject");
+            case AdminSignInResult.AuthorityMismatch:
+                return Deny(context, "authority");
+        }
+
+        if (!provisioned)
+            PromoteWhenNoAdminIsLeft(normalizedEmail, config);
+
+        context.Principal = BuildAdminPrincipal(normalizedEmail, scheme, subject, _users.GetRole(normalizedEmail));
         // The sign-in email is personal data, so the log names only the provider.
         _logger.LogInformation("Admin console sign-in via {Scheme}", scheme);
         return Task.CompletedTask;
@@ -359,15 +401,18 @@ public sealed class AdminSignInProcessor
     /// Builds the principal that becomes the console session. Only the claims the console needs
     /// are carried over — provider claims beyond identity have no business in the cookie.
     /// </summary>
-    public static ClaimsPrincipal BuildAdminPrincipal(string email, string provider, string? subject)
+    /// <param name="role">The user's role when the session starts. The session is checked against the store on every request.</param>
+    public static ClaimsPrincipal BuildAdminPrincipal(string email, string provider, string? subject, UserRole? role = null)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, email),
             new(ClaimTypes.Email, email),
-            new(ClaimTypes.Role, "Administrator"),
             new(AdminOidc.ProviderClaimType, provider)
         };
+
+        if (role is { } value)
+            claims.Add(new Claim(ClaimTypes.Role, value.ToString()));
 
         if (!string.IsNullOrEmpty(subject))
             claims.Add(new Claim(ClaimTypes.NameIdentifier, subject));

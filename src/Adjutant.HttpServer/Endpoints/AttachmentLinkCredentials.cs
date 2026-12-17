@@ -9,7 +9,7 @@ namespace Adjutant.HttpServer.Endpoints;
 /// <summary>
 /// Checks, when an attachment link is used, that the credential that created it would still be
 /// accepted: the API key is not revoked or expired, the OAuth approval is not revoked, and the
-/// owner is still on the sign-in allow list. Without this, revoking a credential would leave the
+/// owner is still on the sign-in allow list and not disabled. Without this, revoking a credential would leave the
 /// links it made usable for the rest of their lifetime.
 /// </summary>
 internal static class AttachmentLinkCredentials
@@ -21,9 +21,9 @@ internal static class AttachmentLinkCredentials
         if (caller.CredentialId is not { } credentialId)
             return true;
 
-        if (caller.UserId is { } owner
-            && !AdminEmailAllowList.IsAllowed(owner,
-                services.GetRequiredService<IOptionsMonitor<AdminAuthConfiguration>>().CurrentValue.AllowedEmails))
+        if (!Security.McpApiKeyHandler.IsOwnerAllowed(caller.UserId,
+                services.GetRequiredService<IOptionsMonitor<AdminAuthConfiguration>>().CurrentValue,
+                services.GetRequiredService<IAdminUserStore>()))
             return false;
 
         var key = services.GetRequiredService<IMcpKeyStore>().List()

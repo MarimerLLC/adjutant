@@ -46,6 +46,12 @@ Choose the appropriate option based on your scenario:
 ### Admin console sign-in (HTTP server)
 - [Admin Console Sign-In App](#admin-console-sign-in-app-http-server) - Signing in to the HTTP server's admin console with Microsoft, not mailbox access
 
+### Shared app registration for several users (HTTP server)
+An instance administrator can put the client ID and tenant ID of an app registration in a provider
+record (**Providers** page in the console). Each user then picks the record when they add an
+account, and enters no app values. A member must use a record. See
+[Provider records](configuration.md#provider-records).
+
 ---
 
 ## Outlook.com Setup

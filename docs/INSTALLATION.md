@@ -376,7 +376,10 @@ Then:
 
 1. Open the console and sign in as step 1 says.
 2. Add an account. It takes effect immediately, no restart needed. Microsoft 365, Outlook.com and
-   Google accounts also need a sign-in from the account's page.
+   Google accounts also need a sign-in from the account's page. An account that you add in an
+   admin-token session has no owner (legacy shared scope). For a server with several users, sign
+   in with a provider first, so the account belongs to you. See
+   [Console roles](security.md#console-roles).
 3. Connect your MCP client to the server root with the MCP API key. See
    [MCP endpoint API keys](configuration.md#mcp-endpoint-api-keys-http-server).
 

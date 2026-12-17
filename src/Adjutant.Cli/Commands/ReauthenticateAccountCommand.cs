@@ -4,6 +4,7 @@ using Spectre.Console.Cli;
 using Adjutant.Core.Services;
 using Adjutant.Core.Configuration;
 using Adjutant.Core.Models;
+using Adjutant.Core.Security;
 using System.Text.Json;
 using System.ComponentModel;
 
@@ -16,6 +17,7 @@ public class ReauthenticateAccountCommand : AsyncCommand<ReauthenticateAccountCo
 {
     private readonly IM365AuthenticationService _m365AuthService;
     private readonly IGoogleAuthenticationService _googleAuthService;
+    private readonly PasswordProtector _passwordProtector;
 
     public class Settings : CommandSettings
     {
@@ -28,10 +30,14 @@ public class ReauthenticateAccountCommand : AsyncCommand<ReauthenticateAccountCo
         public required string AccountId { get; init; }
     }
 
-    public ReauthenticateAccountCommand(IM365AuthenticationService m365AuthService, IGoogleAuthenticationService googleAuthService)
+    public ReauthenticateAccountCommand(
+        IM365AuthenticationService m365AuthService,
+        IGoogleAuthenticationService googleAuthService,
+        PasswordProtector passwordProtector)
     {
         _m365AuthService = m365AuthService;
         _googleAuthService = googleAuthService;
+        _passwordProtector = passwordProtector;
     }
 
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings)
@@ -102,28 +108,50 @@ public class ReauthenticateAccountCommand : AsyncCommand<ReauthenticateAccountCo
             if (account.TryGetValue("DisplayName", out var nameElem) || account.TryGetValue("displayName", out nameElem))
                 displayName = AccountConfigJson.AsString(nameElem);
 
+            // Merge the provider record (ProviderId) as the server does. Stop when it cannot be used.
+            var effective = AccountConfigurationEntry.Resolve(account, adjutantElement, _passwordProtector);
+            if (AccountConfigurationEntry.ReportIfUnusable(effective))
+                return 1;
+
             // Get provider config - try both PascalCase and camelCase
-            if (!account.TryGetValue("ProviderConfig", out var providerConfigElem) &&
-                !account.TryGetValue("providerConfig", out providerConfigElem))
+            if (effective.Status == ProviderLinkStatus.None &&
+                !account.ContainsKey("ProviderConfig") && !account.ContainsKey("providerConfig"))
             {
                 AnsiConsole.MarkupLine($"[red]Error: Account missing ProviderConfig.[/]");
                 return 1;
             }
 
             var providerConfig = new Dictionary<string, string>(
-                AccountConfigJson.ReadProviderConfig(providerConfigElem),
+                effective.Account.ProviderConfig,
                 StringComparer.OrdinalIgnoreCase);
+
+            // The other accounts with their records merged, to find who borrows credentials.
+            // The secret is not needed for that, so it is not decrypted.
+            var allAccounts = (accounts ?? [])
+                .Select(a => AccountConfigurationEntry.Resolve(a, adjutantElement, null).Account)
+                .ToList();
 
             // For a OneDrive JSON account, reauthenticate the lender when it can be used.
             if (provider is "json" or "json-calendar")
             {
-                var borrower = AccountConfigurationEntry.Read(account);
+                var borrower = effective.Account;
                 if (CredentialDelegation.GetLenderId(borrower) is { } authAcctId)
                 {
                     var refAccount = accounts?.FirstOrDefault(a =>
                         (a.TryGetValue("Id", out var idElem) || a.TryGetValue("id", out idElem)) &&
                         string.Equals(AccountConfigJson.AsString(idElem), authAcctId, StringComparison.OrdinalIgnoreCase));
-                    var lender = refAccount is null ? null : AccountConfigurationEntry.Read(refAccount);
+                    var lenderEffective = refAccount is null
+                        ? null
+                        : AccountConfigurationEntry.Resolve(refAccount, adjutantElement, _passwordProtector);
+                    var lender = lenderEffective?.Account;
+
+                    // A lender whose provider record cannot be used has no credentials to lend.
+                    if (lender is not null && !lenderEffective!.IsUsable &&
+                        CredentialDelegation.HasSameOwner(borrower, lender.Owner, lender.OrganizationId))
+                    {
+                        AccountConfigurationEntry.ReportIfUnusable(lenderEffective);
+                        return 1;
+                    }
 
                     var problem = CredentialDelegation.CheckLender(borrower, authAcctId, lender);
                     if (problem is not null || lender is null)
@@ -132,9 +160,9 @@ public class ReauthenticateAccountCommand : AsyncCommand<ReauthenticateAccountCo
                         return 1;
                     }
 
-                    AnsiConsole.MarkupLine($"[yellow]Reauthenticating '{Markup.Escape(lender.Id)}' with Files.Read scope for '{Markup.Escape(borrower.Id)}'...[/]");
+                    AnsiConsole.MarkupLine($"[yellow]Reauthenticating '{Markup.Escape(lender.Id)}' for '{Markup.Escape(borrower.Id)}'...[/]");
                     AnsiConsole.WriteLine();
-                    return await ReauthenticateMicrosoftAccountAsync(lender, accounts);
+                    return await ReauthenticateMicrosoftAccountAsync(lender, allAccounts);
                 }
                 else if (providerConfig.TryGetValue("clientId", out _))
                 {
@@ -198,7 +226,7 @@ public class ReauthenticateAccountCommand : AsyncCommand<ReauthenticateAccountCo
             }
             else
             {
-                return await ReauthenticateMicrosoftAccountAsync(AccountConfigurationEntry.Read(account), accounts);
+                return await ReauthenticateMicrosoftAccountAsync(effective.Account, allAccounts);
             }
         }
         catch (Exception ex)
@@ -208,7 +236,7 @@ public class ReauthenticateAccountCommand : AsyncCommand<ReauthenticateAccountCo
         }
     }
 
-    private async Task<int> ReauthenticateMicrosoftAccountAsync(AccountInfo account, List<Dictionary<string, JsonElement>>? allAccounts)
+    private async Task<int> ReauthenticateMicrosoftAccountAsync(AccountInfo account, IReadOnlyList<AccountInfo> allAccounts)
     {
         var accountId = account.Id;
         var provider = account.Provider.Length > 0 ? account.Provider : "outlook.com";
@@ -221,18 +249,18 @@ public class ReauthenticateAccountCommand : AsyncCommand<ReauthenticateAccountCo
             return 1;
         }
 
-        // Start from the base Outlook.com scopes (common subset for both M365 and personal accounts)
-        var scopeList = new List<string>(Adjutant.Core.Constants.OutlookComScopes.Default);
-
-        // Check if any JSON calendar accounts reference this account for OneDrive access
-        if (allAccounts is not null &&
-            CredentialDelegation.FindBorrowers(allAccounts.Select(AccountConfigurationEntry.Read), account).Count > 0)
+        // The same rule as the server: scopes that the account or its provider record sets are the
+        // limit. Without them, the base scopes, plus Files.Read when JSON calendar accounts borrow
+        // this account's credentials.
+        var hasBorrowers = CredentialDelegation.FindBorrowers(allAccounts, account).Count > 0;
+        var scopes = Adjutant.Core.Providers.AccountScopes.ForMicrosoftSignIn(account, hasBorrowers);
+        if (hasBorrowers)
         {
-            scopeList.Add("Files.Read");
-            AnsiConsole.MarkupLine("[yellow]Including Files.Read scope (needed by JSON calendar accounts using this account's credentials).[/]");
+            AnsiConsole.MarkupLine(Adjutant.Core.Providers.AccountScopes.IncludesFilesRead(scopes)
+                ? "[yellow]Including Files.Read scope (needed by JSON calendar accounts using this account's credentials).[/]"
+                : "[yellow]Warning: JSON calendar accounts use this account's credentials, but its scopes do not include " +
+                  "Files.Read. Add Files.Read to the scopes of the account or its provider record to let them read OneDrive.[/]");
         }
-
-        var scopes = scopeList.ToArray();
 
         if (provider == "outlook.com")
         {

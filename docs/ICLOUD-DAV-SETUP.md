@@ -23,8 +23,13 @@ For Chinese Apple Accounts, use preset `icloud-cn` (`.icloud.com.cn` hosts).
 
 ## Admin UI
 
-1. Open **Add Account** and choose **CalDAV / CardDAV**.
-2. Preset: **iCloud**.
+1. Open **Add account** and choose **CalDAV / CardDAV**.
+2. Preset: **iCloud**. If an instance administrator set up a DAV provider record, choose it under
+   **Provider** instead. With a record, the form hides the preset. A record with the `icloud`
+   preset supplies the preset and the service URLs. With a record that has no preset, you enter
+   the CalDAV/CardDAV URLs, and their hosts must be in the record's allowed hosts. A member must
+   choose a record. See
+   [Provider records](configuration.md#provider-records).
 3. Username: your Apple ID email.
 4. Password: the app-specific password.
 5. Leave CalDAV/CardDAV enabled (or disable one if you only need calendars or contacts).

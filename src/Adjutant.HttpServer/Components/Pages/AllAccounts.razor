@@ -1,0 +1,293 @@
+@page "/admin/ui/all-accounts"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = ConsolePolicies.InstanceAdmin)]
+@using Adjutant.Auth
+@using Adjutant.Core.Models
+@using Adjutant.Core.Security
+@using Adjutant.Core.Services
+@inject IAccountConfigurationService ConfigService
+@inject IProviderConfigurationService ProviderService
+@inject IAdminUserStore Users
+@inject ConsoleUsers ConsoleUsers
+@inject ConsoleAccess Access
+@inject ConsoleAudit Audit
+@inject AuthenticationStateProvider AuthState
+@inject IAccountRegistry Registry
+@inject IAccountOwnerStatus OwnerStatus
+
+<PageTitle>All accounts - Adjutant</PageTitle>
+
+<h1 class="mb-4"><i class="bi bi-collection me-2"></i>All accounts</h1>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success alert-dismissible">
+        <i class="bi bi-check-circle me-1"></i> @_message
+        <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+    </div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger alert-dismissible">
+        <i class="bi bi-exclamation-triangle me-1"></i> @_error
+        <button type="button" class="btn-close" @onclick="() => _error = null"></button>
+    </div>
+}
+
+<p class="text-muted">
+    Every account on this server. You can disable, sign out or delete another user's account,
+    but you cannot change it, sign in to it, or see its mail or tokens. Legacy accounts (no
+    owner) are yours to manage until you assign an owner.
+</p>
+
+@if (_rows is null)
+{
+    <p class="text-muted">Loading…</p>
+}
+else if (_rows.Count == 0)
+{
+    <div class="alert alert-info">No accounts configured.</div>
+}
+else
+{
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th>Account</th>
+                <th>Owner</th>
+                <th>Provider</th>
+                <th>Status</th>
+                <th>Signed in</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in _rows)
+            {
+                var account = row.Account;
+                <tr>
+                    <td class="font-monospace">@account.Id</td>
+                    <td class="small">
+                        @if (account.Owner is null)
+                        {
+                            <span class="badge text-bg-warning">legacy (no owner)</span>
+                            @if (_assignFor == account.Id)
+                            {
+                                <div class="input-group input-group-sm mt-1" style="max-width: 320px;">
+                                    <select class="form-select" @bind="_assignTo">
+                                        <option value="">Choose a user</option>
+                                        @foreach (var user in _users)
+                                        {
+                                            <option value="@user">@user</option>
+                                        }
+                                    </select>
+                                    <button class="btn btn-primary" @onclick="() => AssignOwnerAsync(account.Id)"
+                                            disabled="@(_busy || _assignTo.Length == 0)">Assign</button>
+                                    <button class="btn btn-outline-secondary" @onclick="() => _assignFor = null">Cancel</button>
+                                </div>
+                                <div class="form-text">
+                                    The user gets this account and its stored sign-in. You cannot take it back
+                                    or give it to someone else later.
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            @(row.IsMine ? "You" : account.Owner)
+                            @if (!Users.IsEnabled(account.Owner))
+                            {
+                                <span class="badge text-bg-secondary ms-1">user disabled</span>
+                            }
+                        }
+                    </td>
+                    <td class="small">
+                        <span class="badge bg-info text-dark">@account.Provider</span>
+                        @if (account.ProviderId is not null)
+                        {
+                            <span class="text-muted ms-1">@account.ProviderId</span>
+                        }
+                    </td>
+                    <td class="small">
+                        @switch (row.Status)
+                        {
+                            case AccountInactiveReason.AdminDisabled:
+                                <span class="badge bg-dark">disabled by administrator</span>
+                                break;
+                            case AccountInactiveReason.OwnerDisabled:
+                                <span class="badge text-bg-secondary" title="The owner's user is disabled on the Users page">owner disabled</span>
+                                break;
+                            case AccountInactiveReason.ProviderUnavailable:
+                                <span class="badge text-bg-warning" title="The provider record is missing, disabled or does not fit the account">provider unavailable</span>
+                                break;
+                            case AccountInactiveReason.Disabled:
+                                <span class="badge text-bg-secondary">disabled</span>
+                                break;
+                            default:
+                                <span class="badge text-bg-success">active</span>
+                                break;
+                        }
+                    </td>
+                    <td class="small">@(row.SignedIn ? "yes" : "no")</td>
+                    <td class="text-end text-nowrap">
+                        @if (row.Access == ConsoleAccountAccess.Full)
+                        {
+                            <a class="btn btn-sm btn-outline-secondary me-1" href="/admin/ui/accounts/@account.Id/edit" title="Edit">
+                                <i class="bi bi-pencil"></i>
+                            </a>
+                        }
+                        @if (account.Owner is null && _assignFor != account.Id)
+                        {
+                            <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => StartAssign(account.Id)" disabled="@_busy">
+                                Assign owner
+                            </button>
+                        }
+                        <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => SetAdminDisabledAsync(account.Id, !account.AdminDisabled)" disabled="@_busy">
+                            @(account.AdminDisabled ? "Enable" : "Disable")
+                        </button>
+                        @if (row.SignedIn)
+                        {
+                            <button class="btn btn-sm btn-outline-warning me-1" @onclick="() => LogoutAsync(account.Id)" disabled="@_busy"
+                                    title="Delete the stored sign-in. The owner must sign in again.">
+                                Sign out
+                            </button>
+                        }
+                        <a class="btn btn-sm btn-outline-danger" href="/admin/ui/accounts/@account.Id/delete" title="Delete">
+                            <i class="bi bi-trash"></i>
+                        </a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="form-text">
+        <strong>Disable</strong> stops MCP tools from using the account. Only an instance administrator
+        can enable it again; the owner sees that it was disabled by an administrator.
+    </p>
+    <p class="form-text">
+        <strong>Assign owner</strong> works only for an account that uses an enabled provider record and does
+        not read a local JSON file. To link a legacy account to a record, open its edit page and choose a
+        provider record.
+    </p>
+}
+
+@code {
+    private List<Row>? _rows;
+    private List<string> _users = [];
+    private string? _assignFor;
+    private string _assignTo = "";
+    private string? _message;
+    private string? _error;
+    private bool _busy;
+
+    private sealed record Row(AccountInfo Account, ConsoleAccountAccess Access, bool IsMine, bool SignedIn, AccountInactiveReason Status);
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        var actor = await Access.ResolveAsync(AuthState);
+        var accounts = await ConfigService.GetAllAccountsFromConfigAsync();
+        // The registry knows whether each account's provider record is usable; the owner's
+        // state is read live (ConsoleAccess.Status). The stored entry alone shows neither.
+        var resolved = (await Registry.GetAllAccountsAsync()).ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase);
+        // Only the fact that a sign-in is stored, never the tokens themselves.
+        _rows = ConsoleAccess.Visible(actor, accounts, ConsoleAccountAccess.Metadata)
+            .Select(a => new Row(a, ConsoleAccess.GetAccess(actor, a), actor?.Owns(a) == true, Dashboard.HasCachedTokens(a),
+                ConsoleAccess.Status(resolved.GetValueOrDefault(a.Id) ?? a, OwnerStatus)))
+            .OrderBy(r => r.Account.Owner is null ? 0 : 1)
+            .ThenBy(r => r.Account.Owner, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Account.Id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private async Task StartAssign(string accountId)
+    {
+        _message = null;
+        _error = null;
+        var account = _rows?.FirstOrDefault(r => r.Account.Id == accountId)?.Account;
+        if (account is not null && await WhyOwnerCannotBeAssignedAsync(account) is { } reason)
+        {
+            _error = $"{account.Id}: {reason}";
+            return;
+        }
+
+        _assignFor = accountId;
+        _assignTo = "";
+        _users = (await ConsoleUsers.ListAsync())
+            .Where(r => !r.IsDomain && r.Enabled)
+            .Select(r => r.Email)
+            .ToList();
+    }
+
+    private async Task SetAdminDisabledAsync(string accountId, bool disabled) =>
+        await RunAsync(accountId, ConsoleAccountAction.SetAdminDisabled, async (actor, account) =>
+        {
+            await ConfigService.SetAdminDisabledAsync(account.Id, disabled, actor.AuditId);
+            Audit.AccountAdminDisabled(actor, account.Id, disabled);
+            return disabled ? $"Disabled {account.Id}." : $"Enabled {account.Id}.";
+        });
+
+    private async Task LogoutAsync(string accountId) =>
+        await RunAsync(accountId, ConsoleAccountAction.Logout, async (actor, account) =>
+        {
+            await ConfigService.ClearCredentialsAsync(account.Id, account.Provider);
+            if (!actor.Owns(account))
+                Audit.AccountLoggedOut(actor, account.Id);
+            return $"Signed out {account.Id}.";
+        });
+
+    private async Task AssignOwnerAsync(string accountId)
+    {
+        var owner = _assignTo;
+        await RunAsync(accountId, ConsoleAccountAction.AssignOwner, async (actor, account) =>
+        {
+            // The new owner must be able to sign in: on the allow-list and enabled.
+            if (Access.ResolveEmail(owner) is null)
+                throw new InvalidOperationException("Choose a user who is on the allow-list and enabled.");
+            // Check the account again on the server: the page may be old.
+            if (await WhyOwnerCannotBeAssignedAsync(account) is { } reason)
+                throw new InvalidOperationException(reason);
+            await ConfigService.AssignOwnerAsync(account.Id, owner);
+            Audit.OwnerAssigned(actor, account.Id, owner);
+            _assignFor = null;
+            return $"Assigned {account.Id} to {owner}.";
+        });
+    }
+
+    private async Task<string?> WhyOwnerCannotBeAssignedAsync(AccountInfo account)
+    {
+        var record = string.IsNullOrWhiteSpace(account.ProviderId)
+            ? null
+            : await ProviderService.GetProviderAsync(account.ProviderId);
+        return ConsoleAccess.WhyOwnerCannotBeAssigned(account, record);
+    }
+
+    private async Task RunAsync(string accountId, ConsoleAccountAction action, Func<ConsoleActor, AccountInfo, Task<string>> change)
+    {
+        _busy = true;
+        _message = null;
+        _error = null;
+        try
+        {
+            // Check the live role and the account again: the page may be old.
+            var actor = await Access.ResolveAsync(AuthState);
+            var lookup = await Access.FindAccountAsync(actor, accountId, action);
+            if (!lookup.Allowed)
+            {
+                _error = lookup.NotFound ? $"Account '{accountId}' not found." : "You cannot do that with this account.";
+                return;
+            }
+
+            _message = await change(actor!, lookup.Account!);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            await ReloadAsync();
+        }
+    }
+}

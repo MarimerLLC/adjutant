@@ -27,6 +27,15 @@ public interface IMcpKeyStore
     bool Revoke(string id, string? owner = null);
 
     /// <summary>
+    /// Marks any active key revoked, whoever owns it, for an instance administrator who offboards
+    /// a user. Returns false when there is no such active key.
+    /// </summary>
+    bool RevokeAsAdministrator(string id);
+
+    /// <summary>Revokes every active key that <paramref name="owner"/> owns. Returns how many it revoked.</summary>
+    int RevokeAllOwnedBy(string owner);
+
+    /// <summary>
     /// Returns the key matching <paramref name="presentedSecret"/>, or null when the
     /// secret is absent, malformed, unknown, revoked, or expired, or when <paramref name="isAllowed"/>
     /// refuses the matching key. Only a key that is returned has its last-use time updated.

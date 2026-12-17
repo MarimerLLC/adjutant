@@ -1,6 +1,8 @@
 using Spectre.Console;
 using Spectre.Console.Cli;
 using Adjutant.Core.Configuration;
+using Adjutant.Core.Providers;
+using Adjutant.Core.Security;
 using Adjutant.Core.Services;
 using System.Text.Json;
 using System.ComponentModel;
@@ -14,6 +16,7 @@ public class RemoveAccountCommand : AsyncCommand<RemoveAccountCommand.Settings>
 {
     private readonly IM365AuthenticationService _m365AuthService;
     private readonly IGoogleAuthenticationService _googleAuthService;
+    private readonly PasswordProtector _passwordProtector;
 
     public class Settings : CommandSettings
     {
@@ -30,10 +33,14 @@ public class RemoveAccountCommand : AsyncCommand<RemoveAccountCommand.Settings>
         public bool Force { get; init; }
     }
 
-    public RemoveAccountCommand(IM365AuthenticationService m365AuthService, IGoogleAuthenticationService googleAuthService)
+    public RemoveAccountCommand(
+        IM365AuthenticationService m365AuthService,
+        IGoogleAuthenticationService googleAuthService,
+        PasswordProtector passwordProtector)
     {
         _m365AuthService = m365AuthService;
         _googleAuthService = googleAuthService;
+        _passwordProtector = passwordProtector;
     }
 
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings)
@@ -112,8 +119,24 @@ public class RemoveAccountCommand : AsyncCommand<RemoveAccountCommand.Settings>
             AnsiConsole.MarkupLine($"[dim]Provider: {provider}[/]");
             AnsiConsole.WriteLine();
 
-            // Check if account is logged in
-            var isLoggedIn = !owned && await CheckIfLoggedInAsync(account, settings.AccountId, provider ?? "");
+            // Check if account is logged in. Merge the provider record (ProviderId) as the server does.
+            var effective = AccountConfigurationEntry.Resolve(account, adjutantElement, _passwordProtector);
+            bool isLoggedIn;
+            if (owned)
+            {
+                isLoggedIn = false;
+            }
+            else if (AccountConfigJson.DescribeProviderProblem(effective) is { } problem)
+            {
+                // The record cannot be used, so the sign-in cannot be checked. Removing the account
+                // is still allowed. Offer to clear the token caches that exist on this machine.
+                AnsiConsole.MarkupLine($"[yellow]Cannot check the sign-in: {Markup.Escape(problem)}.[/]");
+                isLoggedIn = HasCachedCredentials(settings.AccountId, provider ?? "");
+            }
+            else
+            {
+                isLoggedIn = await CheckIfLoggedInAsync(effective, settings.AccountId, provider ?? "");
+            }
 
             if (isLoggedIn)
             {
@@ -181,16 +204,16 @@ public class RemoveAccountCommand : AsyncCommand<RemoveAccountCommand.Settings>
         }
     }
 
-    private async Task<bool> CheckIfLoggedInAsync(Dictionary<string, JsonElement> account, string accountId, string provider)
+    /// <param name="effective">The account with its provider record merged.</param>
+    private async Task<bool> CheckIfLoggedInAsync(EffectiveAccount effective, string accountId, string provider)
     {
         try
         {
-            if (!TryGetElement(account, out var providerConfigElem, "ProviderConfig", "providerConfig"))
+            var providerConfig = effective.Account.ProviderConfig;
+            if (providerConfig.Count == 0)
             {
                 return false;
             }
-
-            var providerConfig = AccountConfigJson.ReadProviderConfig(providerConfigElem);
 
             if (provider == "google")
             {
@@ -237,6 +260,22 @@ public class RemoveAccountCommand : AsyncCommand<RemoveAccountCommand.Settings>
         var scopes = Adjutant.Core.Constants.GoogleScopes.ReadOnly;
 
         return await _googleAuthService.HasValidCredentialAsync(clientId, clientSecret, scopes, accountId);
+    }
+
+    /// <summary>True when this machine has a token cache for the account.</summary>
+    private static bool HasCachedCredentials(string accountId, string provider)
+    {
+        try
+        {
+            var microsoft = provider is not "google" && ConfigurationPaths.HasMsalTokenCache(accountId);
+            var google = provider is not ("microsoft365" or "outlook.com") &&
+                Directory.Exists(ConfigurationPaths.GetGoogleCredentialsDirectory(accountId));
+            return microsoft || google;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void ClearCredentials(string accountId, string provider)

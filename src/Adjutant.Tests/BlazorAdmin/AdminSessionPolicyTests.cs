@@ -119,9 +119,10 @@ public class AdminSessionPolicyTests
     {
         var tokens = Tokens("t");
         _users.RecordSignIn("someone@example.com", "google", "sub-1");
+        _users.SetRole("someone@example.com", UserRole.InstanceAdmin);
 
         Assert.AreEqual(AdminSessionPolicy.Reason.TokenLoginDisabled,
-            AdminSessionPolicy.Evaluate(TokenUser(tokens.Fingerprint), Config(withProvider: true), _users, tokens));
+            AdminSessionPolicy.Evaluate(TokenUser(tokens.Fingerprint), Config(["someone@example.com"], withProvider: true), _users, tokens));
     }
 
     [TestMethod]
@@ -205,12 +206,24 @@ public class AdminSessionPolicyTests
     [TestMethod]
     public void ATokenSessionEndsAfterTheFirstSuccessfulProviderSignIn()
     {
-        // AllowTokenLogin resolves to false once a provider sign-in has been recorded, so a
-        // break-glass session should not stay open for the rest of the cookie's life.
+        // AllowTokenLogin resolves to false once an instance administrator can sign in with a
+        // provider, so a break-glass session should not stay open for the rest of the cookie's life.
         _users.RecordSignIn("someone@example.com", "google", "sub-1");
+        _users.SetRole("someone@example.com", UserRole.InstanceAdmin);
 
         Assert.AreEqual(
             AdminSessionPolicy.Reason.TokenLoginDisabled,
+            AdminSessionPolicy.Evaluate(TokenUser(), Config(["someone@example.com"], withProvider: true), _users));
+    }
+
+    [TestMethod]
+    public void ATokenSessionSurvivesAMemberSignIn()
+    {
+        // A member cannot manage the server, so the token is still the way to do it.
+        _users.RecordSignIn("someone@example.com", "google", "sub-1");
+
+        Assert.AreEqual(
+            AdminSessionPolicy.Reason.None,
             AdminSessionPolicy.Evaluate(TokenUser(), Config(["someone@example.com"], withProvider: true), _users));
     }
 

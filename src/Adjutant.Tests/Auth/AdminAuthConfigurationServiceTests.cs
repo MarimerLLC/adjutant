@@ -84,6 +84,20 @@ public class AdminAuthConfigurationServiceTests
     }
 
     [TestMethod]
+    public async Task AFileThatTheClaimFlowCreates_HasTheProviderRecordMarker()
+    {
+        // A new install has no inline accounts to move, so the provider record upgrade must never run.
+        if (File.Exists(ConfigPath))
+            File.Delete(ConfigPath);
+
+        await CreateService().AddAllowedEmailAsync("someone@example.com");
+
+        using var document = JsonDocument.Parse(File.ReadAllText(ConfigPath));
+        Assert.IsTrue(document.RootElement.GetProperty("Adjutant")
+            .GetProperty(Adjutant.Core.Configuration.ConfigurationPaths.ProviderRecordsMigratedKey).GetBoolean());
+    }
+
+    [TestMethod]
     public async Task AddAllowedEmail_NormalizesTheAddress()
     {
         await CreateService().AddAllowedEmailAsync("  SomeOne@Example.COM ");

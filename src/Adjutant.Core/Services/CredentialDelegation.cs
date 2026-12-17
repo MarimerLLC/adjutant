@@ -57,7 +57,7 @@ public static class CredentialDelegation
             return $"Account '{borrower.Id}' references auth account '{lenderId}' which was not found or is not accessible. " +
                    $"Check the '{AuthAccountIdKey}' in providerConfig.";
 
-        if (!lender.Enabled)
+        if (!AccountActivity.IsActive(lender))
             return $"Account '{borrower.Id}' gets its OneDrive credentials from '{lenderId}', which is disabled. " +
                    $"Re-enable '{lenderId}' or point {AuthAccountIdKey} at another account.";
 

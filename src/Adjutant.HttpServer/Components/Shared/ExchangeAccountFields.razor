@@ -11,12 +11,15 @@
     Exchange server yet. Try read-only tools first and report results in
     <a href="https://github.com/MarimerLLC/adjutant/issues/110" target="_blank" rel="noopener">#110</a>.
 </div>
-<div class="mb-3">
-    <label class="form-label">EWS URL</label>
-    <InputText class="form-control" @bind-Value="Model.EwsUrl"
-               placeholder="https://mail.example.com/EWS/Exchange.asmx" />
-    <div class="form-text">HTTPS endpoint of Exchange Web Services. The server must allow Basic authentication for EWS.</div>
-</div>
+@if (ShowEwsUrl)
+{
+    <div class="mb-3">
+        <label class="form-label">EWS URL</label>
+        <InputText class="form-control" @bind-Value="Model.EwsUrl"
+                   placeholder="https://mail.example.com/EWS/Exchange.asmx" />
+        <div class="form-text">HTTPS endpoint of Exchange Web Services. The server must allow Basic authentication for EWS.</div>
+    </div>
+}
 <div class="row">
     <div class="col-md-6 mb-3">
         <label class="form-label">Username</label>
@@ -33,4 +36,8 @@
 @code {
     [Parameter, EditorRequired]
     public IExchangeAccountForm Model { get; set; } = default!;
+
+    /// <summary>False when a provider record supplies the EWS URL.</summary>
+    [Parameter]
+    public bool ShowEwsUrl { get; set; } = true;
 }
