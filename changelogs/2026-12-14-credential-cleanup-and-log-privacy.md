@@ -1,7 +1,7 @@
 # Credential Cleanup and Log Privacy Follow-ups
 
 **Date:** 2026-12-14
-**Version:** Unreleased
+**Version:** 3.0.0
 **Issues:** [#147](https://github.com/MarimerLLC/adjutant/issues/147), [#148](https://github.com/MarimerLLC/adjutant/issues/148), [#149](https://github.com/MarimerLLC/adjutant/issues/149), [#150](https://github.com/MarimerLLC/adjutant/issues/150)
 
 ---
