@@ -1,7 +1,7 @@
 # Email Flags and Stars
 
 **Date:** 2026-12-21
-**Version:** Unreleased
+**Version:** 3.1.0
 
 ---
 
