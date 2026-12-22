@@ -1795,8 +1795,7 @@ public class GoogleProviderService : IGoogleProviderService
         var toList = ParseEmailAddresses(to);
         var ccList = ParseEmailAddresses(cc);
 
-        // Parse date
-        var receivedDate = ParseDateHeader(date);
+        var receivedDate = GetReceivedDate(message.InternalDate, date);
 
         // Get body
         var body = includeBody ? GetMessageBody(message) : (message.Snippet ?? string.Empty);
@@ -1833,8 +1832,23 @@ public class GoogleProviderService : IGoogleProviderService
     /// Parses an RFC 2822 Date header to UTC, honoring the header's offset rather than
     /// the server's local zone. Returns <see cref="DateTime.MinValue"/> if unparseable.
     /// </summary>
+    /// <remarks>
+    /// Uses MimeKit because <see cref="DateTimeOffset.TryParse(string, out DateTimeOffset)"/> rejects
+    /// valid headers that end in a zone comment, such as <c>+0000 (UTC)</c>.
+    /// </remarks>
     internal static DateTime ParseDateHeader(string? date) =>
-        DateTimeOffset.TryParse(date, out var parsed) ? parsed.UtcDateTime : DateTime.MinValue;
+        !string.IsNullOrEmpty(date) && MimeKit.Utils.DateUtils.TryParse(date, out var parsed)
+            ? parsed.UtcDateTime
+            : DateTime.MinValue;
+
+    /// <summary>
+    /// When Gmail received the message, in UTC. Falls back to the sender's Date header if Gmail
+    /// gave no <c>internalDate</c> (milliseconds since the Unix epoch).
+    /// </summary>
+    internal static DateTime GetReceivedDate(long? internalDate, string? dateHeader) =>
+        internalDate is { } milliseconds
+            ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds).UtcDateTime
+            : ParseDateHeader(dateHeader);
 
     private static string GetHeader(IList<MessagePartHeader> headers, string name)
     {
