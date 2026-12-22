@@ -136,7 +136,7 @@ public class NoEnabledAccountsTests
             NullLogger<AccountRegistry>.Instance);
 
         var provExp = new IProviderServiceCreateExpectations();
-        provExp.Setups.GetEmailsAsync("acc-on", Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        provExp.Setups.GetEmailsAsync("acc-on", Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>([TestData.CreateEmail(id: "e1", accountId: "acc-on")]));
 
         // Only the enabled account's provider may be resolved; a "google" lookup fails the test.

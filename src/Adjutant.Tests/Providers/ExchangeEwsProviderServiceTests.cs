@@ -476,6 +476,45 @@ public class ExchangeEwsProviderServiceTests
     }
 
     [TestMethod]
+    [DataRow(true, "Flagged")]
+    [DataRow(false, "NotFlagged")]
+    public async Task SetEmailFlag_UpdatesTheFlagWithoutSending(bool isFlagged, string status)
+    {
+        using var ews = new Ews();
+        await ews.Provider().SetEmailFlagAsync("ex", $"ews:{B64("inbox")}:{B64("MSG1")}", isFlagged);
+
+        var update = ews.Requests.Last().Descendants(M + "UpdateItem").Single();
+        Assert.AreEqual("SaveOnly", (string?)update.Attribute("MessageDisposition"));
+        var set = update.Descendants(T + "SetItemField").Single();
+        Assert.AreEqual("item:Flag", (string?)set.Element(T + "FieldURI")!.Attribute("FieldURI"));
+        Assert.AreEqual(status, set.Element(T + "Message")!.Element(T + "Flag")!.Element(T + "FlagStatus")!.Value);
+    }
+
+    [TestMethod]
+    public async Task FlaggedOnly_FiltersByQueryAndReadsTheFlag()
+    {
+        using var ews = new Ews();
+        ews.Responses["FindItem"] = """
+            <m:FindItemResponse><m:ResponseMessages><m:FindItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode>
+            <m:RootFolder IncludesLastItemInRange="true"><t:Items>
+              <t:Message><t:ItemId Id="M1"/><t:Flag><t:FlagStatus>Flagged</t:FlagStatus></t:Flag></t:Message>
+              <t:Message><t:ItemId Id="M2"/><t:Flag><t:FlagStatus>Complete</t:FlagStatus></t:Flag></t:Message>
+              <t:Message><t:ItemId Id="M3"/></t:Message>
+            </t:Items></m:RootFolder></m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse>
+            """;
+        var provider = ews.Provider();
+
+        var listed = await provider.GetEmailsAsync("ex", unreadOnly: true, flaggedOnly: true);
+        await provider.SearchEmailsAsync("ex", "a OR b", flaggedOnly: true);
+
+        CollectionAssert.AreEqual(new[] { true, false, false }, listed.Select(e => e.IsFlagged).ToArray());
+        CollectionAssert.AreEqual(new[] { "isread:false isflagged:true", "(a OR b) isflagged:true" },
+            ews.Requests.Select(r => r.Descendants(M + "QueryString").Single().Value).ToArray());
+        CollectionAssert.Contains(
+            ews.Requests[0].Descendants(T + "FieldURI").Select(f => (string?)f.Attribute("FieldURI")).ToList(), "item:Flag");
+    }
+
+    [TestMethod]
     public async Task EmailDetails_ReadsAMeetingRequestWithItsRecipients()
     {
         using var ews = new Ews();

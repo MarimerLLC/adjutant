@@ -384,11 +384,11 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
 
     public async Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, CancellationToken cancellationToken = default)
     {
         var entries = await GetEmailsJsonDataAsync(accountId, cancellationToken);
-        var filtered = unreadOnly ? entries.Where(e => e.IsRead != true) : entries;
-        return filtered
+        return entries
+            .Where(e => (!unreadOnly || e.IsRead != true) && (!flaggedOnly || e.IsFlagged))
             .OrderByDescending(e => e.ReceivedDateTime)
             .Take(count)
             .Select(e => MapToEmailMessage(e, accountId));
@@ -397,7 +397,7 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
     public async Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, string query, int count = 20,
         DateTime? fromDate = null, DateTime? toDate = null, string? folder = null,
-        CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, CancellationToken cancellationToken = default)
     {
         var entries = await GetEmailsJsonDataAsync(accountId, cancellationToken);
         var q = query.Trim();
@@ -414,6 +414,8 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
             filtered = filtered.Where(e => ParseUtcDateTime(e.ReceivedDateTime) >= fromDate.Value);
         if (toDate.HasValue)
             filtered = filtered.Where(e => ParseUtcDateTime(e.ReceivedDateTime) <= toDate.Value);
+        if (flaggedOnly)
+            filtered = filtered.Where(e => e.IsFlagged);
 
         return filtered
             .OrderByDescending(e => e.ReceivedDateTime)
@@ -476,6 +478,11 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("JSON file provider is read-only; emails cannot be marked as read.");
 
+    public Task SetEmailFlagAsync(
+        string accountId, string emailId, bool isFlagged,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("JSON file provider is read-only; emails cannot be flagged.");
+
     public Task<string?> MoveEmailAsync(
         string accountId, string emailId, string destinationFolder,
         CancellationToken cancellationToken = default)
@@ -509,6 +516,7 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
             BodyFormat = bodyFormat,
             ReceivedDateTime = ParseUtcDateTime(e.ReceivedDateTime) ?? DateTime.MinValue,
             IsRead = e.IsRead ?? false,
+            IsFlagged = e.IsFlagged,
             HasAttachments = e.HasAttachments ?? false
         };
     }
@@ -1186,6 +1194,20 @@ internal class JsonEmailEntry
 
     [JsonPropertyName("isRead")]
     public bool? IsRead { get; set; }
+
+    /// <summary>
+    /// Graph's <c>{"flagStatus":"flagged"}</c>. Kept raw, so an export with another shape reads
+    /// as not flagged instead of failing the whole file.
+    /// </summary>
+    [JsonPropertyName("flag")]
+    public JsonElement? Flag { get; set; }
+
+    [JsonIgnore]
+    public bool IsFlagged =>
+        Flag is { ValueKind: JsonValueKind.Object } flag
+        && flag.TryGetProperty("flagStatus", out var status)
+        && status.ValueKind == JsonValueKind.String
+        && string.Equals(status.GetString(), "flagged", StringComparison.OrdinalIgnoreCase);
 
     [JsonPropertyName("hasAttachments")]
     public bool? HasAttachments { get; set; }

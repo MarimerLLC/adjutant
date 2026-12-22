@@ -230,7 +230,7 @@ blocks, so one can be read-only while the other has full access.
 
 | Flag | Grants |
 |---|---|
-| `emailRead` | Read and manage mail: get, search, details, attachments, delete, move, mark read |
+| `emailRead` | Read and manage mail: get, search, details, attachments, delete, move, mark read, flag |
 | `emailDraft` | Create, update, and delete drafts for a person to review (sending a draft needs `emailSend`) |
 | `emailSend` | Send mail, including mailto unsubscribes and `send_draft` |
 | `calendarRead` | List calendars and read events |

@@ -321,13 +321,13 @@ public class IcsProviderService : IIcsProviderService
 
     public Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, CancellationToken cancellationToken = default)
         => Task.FromResult(Enumerable.Empty<EmailMessage>());
 
     public Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, string query, int count = 20,
         DateTime? fromDate = null, DateTime? toDate = null, string? folder = null,
-        CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, CancellationToken cancellationToken = default)
         => Task.FromResult(Enumerable.Empty<EmailMessage>());
 
     public Task<EmailMessage?> GetEmailDetailsAsync(
@@ -380,6 +380,11 @@ public class IcsProviderService : IIcsProviderService
         string accountId, string emailId, bool isRead,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("ICS provider does not support marking emails as read.");
+
+    public Task SetEmailFlagAsync(
+        string accountId, string emailId, bool isFlagged,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("ICS provider does not support flagging emails.");
 
     public Task<string?> MoveEmailAsync(
         string accountId, string emailId, string destinationFolder,

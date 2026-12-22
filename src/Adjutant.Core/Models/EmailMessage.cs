@@ -64,6 +64,12 @@ public class EmailMessage
     /// Whether the email has been read
     /// </summary>
     public bool IsRead { get; init; }
+
+    /// <summary>
+    /// Whether the email is flagged for follow-up (Outlook, Exchange, IMAP) or starred (Gmail).
+    /// A flag marked complete doesn't count.
+    /// </summary>
+    public bool IsFlagged { get; init; }
     
     /// <summary>
     /// Whether the email has attachments

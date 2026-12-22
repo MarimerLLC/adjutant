@@ -25,12 +25,18 @@ must come along — both are required.
 
 ## Tool reference
 
-### `get_emails(accountId?, count=20, unreadOnly=false, folder?)`
+### `get_emails(accountId?, count=20, unreadOnly=false, folder?, flaggedOnly=false)`
 
 Recent emails, newest first. Omit `accountId` to fan out across all
-accounts. Returns `id, accountId, subject, from, receivedDateTime, isRead, hasAttachments`.
+accounts. Returns `id, accountId, subject, from, receivedDateTime, isRead, isFlagged, hasAttachments`.
 
-### `search_emails(query, accountId?, count=20, fromDate?, toDate?, folder?)`
+`isFlagged` is the follow-up flag on Microsoft, Exchange and IMAP accounts, and
+the star on Gmail. A flag marked complete counts as not flagged. To answer
+"what have I flagged?", pass `flaggedOnly=true`. It covers only the default
+view: on Microsoft and IMAP that is the inbox, so also try `folder="archive"`
+if the user files flagged mail away.
+
+### `search_emails(query, accountId?, count=20, fromDate?, toDate?, folder?, flaggedOnly=false)`
 
 Full-text search across subject and body. Date filters are ISO-8601
 (`2026-02-01`). Fans out across all accounts when `accountId` is
@@ -149,6 +155,11 @@ window). Treat as not-recoverable when planning user-visible actions.
 ### `mark_email_as_read(accountId, emailId, isRead=true)`
 
 Pass `isRead=false` to mark unread.
+
+### `flag_email(accountId, emailId, isFlagged)`
+
+Flags the email for follow-up (stars it on Gmail). Pass `isFlagged=false` to
+remove the flag or star.
 
 ### `move_email(accountId, emailId, destination)`
 

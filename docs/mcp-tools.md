@@ -64,7 +64,7 @@ Each account carries seven independent grants. Tools map onto them as follows:
 
 | Permission | Tools it gates |
 |---|---|
-| `emailRead` | `get_emails`, `search_emails`, `get_email_details`, `get_email_attachment`, `get_contextual_email_summary`, `get_unsubscribe_info`, `delete_email`, `move_email`, `mark_email_as_read`, `bulk_delete_emails`, `bulk_move_emails`, `bulk_mark_emails_as_read` |
+| `emailRead` | `get_emails`, `search_emails`, `get_email_details`, `get_email_attachment`, `get_contextual_email_summary`, `get_unsubscribe_info`, `delete_email`, `move_email`, `mark_email_as_read`, `flag_email`, `bulk_delete_emails`, `bulk_move_emails`, `bulk_mark_emails_as_read` |
 | `emailDraft` | `create_draft`, `create_response_draft` (which also needs `emailRead`), `update_draft`, `delete_draft` |
 | `emailSend` | `send_email`, `send_draft`, `unsubscribe_from_email` |
 | `calendarRead` | `list_calendars`, `get_calendar_events`, `get_calendar_event_details` |
@@ -72,7 +72,7 @@ Each account carries seven independent grants. Tools map onto them as follows:
 | `contactsRead` | `get_contacts`, `search_contacts`, `get_contact_details` |
 | `contactsWrite` | `create_contact`, `update_contact`, `delete_contact` |
 
-Mailbox management (delete, move, mark read) sits under `emailRead` rather than `emailSend`:
+Mailbox management (delete, move, mark read, flag) sits under `emailRead` rather than `emailSend`:
 `emailSend` is strictly about putting new mail into the world on the account's behalf.
 `emailDraft` writes drafts into the mailbox, which reach no one until a person sends them (or
 `send_draft` does, which needs `emailSend`). The review-first setup is `emailDraft: true` with
@@ -129,6 +129,7 @@ Get emails (unread/read, filtered by count) for specific account or all accounts
 - `accountId` (optional): Specific account ID, or omit for all accounts
 - `count` (default: 20): Number of emails to retrieve
 - `unreadOnly` (default: false): Only return unread emails
+- `flaggedOnly` (default: false): Only return flagged emails (starred on Gmail)
 
 **Returns**:
 ```json
@@ -141,6 +142,7 @@ Get emails (unread/read, filtered by count) for specific account or all accounts
       "from": "colleague@example.com",
       "receivedDateTime": "2025-12-04T10:30:00Z",
       "isRead": false,
+      "isFlagged": false,
       "hasAttachments": true
     }
   ]
@@ -156,8 +158,24 @@ Search emails by sender/subject/criteria for specific account or all accounts.
 - `count` (default: 20): Max results
 - `fromDate` (optional): Start date for search range
 - `toDate` (optional): End date for search range
+- `flaggedOnly` (default: false): Only return flagged emails (starred on Gmail)
 
 **Returns**: Same format as `get_emails`
+
+Microsoft Graph can't search by flag, so on Microsoft 365 and Outlook.com `flaggedOnly` picks the
+flagged messages out of the search results. Graph returns at most 1,000 results for a search; a
+flagged message beyond them is not found. `get_emails` has no such limit.
+
+#### `flag_email`
+Flag or unflag an email: the follow-up flag on Microsoft 365, Outlook.com and Exchange, the star on
+Gmail, and `\Flagged` on IMAP. Clearing the flag also clears a flag that was marked complete.
+
+**Parameters**:
+- `accountId`: Account that owns the email
+- `emailId`: Email ID from `get_emails` or `search_emails`
+- `isFlagged`: `true` to flag, `false` to remove the flag
+
+**Returns**: `{ success, emailId, accountId, isFlagged, message }`
 
 #### `get_contextual_email_summary`
 Get a contextual, topic-grouped summary of emails across all accounts with persona detection and account mismatch analysis. This is a higher-level tool that provides intelligent clustering and cross-account insights.

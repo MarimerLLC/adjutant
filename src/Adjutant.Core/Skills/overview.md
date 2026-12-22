@@ -62,7 +62,7 @@ than reconstructing the steps yourself.
 - **Email read**: `get_emails`, `search_emails`, `get_email_details`,
   `get_email_attachment`, `get_contextual_email_summary`
 - **Email write**: `send_email`, `delete_email`, `mark_email_as_read`,
-  `move_email`
+  `flag_email`, `move_email`
 - **Email drafts** (for the user to review): `create_draft`,
   `create_response_draft`, `update_draft`, `delete_draft`, `send_draft`
 - **Email bulk**: `bulk_delete_emails`, `bulk_mark_emails_as_read`,

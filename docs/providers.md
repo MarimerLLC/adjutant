@@ -231,7 +231,7 @@ Defaults are Gmail-tuned but **not** hard-coded in the provider — every value 
 IMAP messages are identified by `(folder, UIDVALIDITY, UID)`. The provider encodes IDs as `folder/uidvalidity/uid` (e.g. `INBOX/1234567890/4567`). Folder names containing literal slashes (Gmail's `[Gmail]/Trash` etc.) are preserved — parsing splits on the trailing two slashes only.
 
 ### Capabilities
-- Email: read, search, send, delete, mark read/unread, move (full read/write)
+- Email: read, search, send, delete, mark read/unread, flag, move (full read/write)
 - Calendar / Contacts: throw `NotSupportedException`
 
 ### Authentication

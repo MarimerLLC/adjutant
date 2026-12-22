@@ -61,7 +61,7 @@ template. The provider-specific part is `ProviderConfig`:
 
 - Calendar listing, event listing and details, create/update/delete, and invite responses.
 - Group free/busy through EWS `GetUserAvailability`, exposed as the `find_available_times` tool.
-- Email listing, search and details, send, delete, mark read/unread, and move. Meeting
+- Email listing, search and details, send, delete, mark read/unread, flag, and move. Meeting
   invitations, responses and cancellations are listed along with ordinary messages.
 - Folders: `inbox`, `sentitems`, `drafts`, `deleteditems` (alias `trash`), `junkemail` (alias
   `spam`), or an EWS folder ID. The `archive` alias is not supported yet and is refused.

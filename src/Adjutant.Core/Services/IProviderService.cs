@@ -13,11 +13,13 @@ public interface IProviderService
     /// <c>drafts</c>, <c>sentitems</c>) or a provider folder ID / label ID / folder name.
     /// <c>null</c> keeps the provider's default view.
     /// </param>
+    /// <param name="flaggedOnly">Only return flagged (Gmail: starred) emails.</param>
     Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, 
         int count = 20, 
         bool unreadOnly = false,
         string? folder = null,
+        bool flaggedOnly = false,
         CancellationToken cancellationToken = default);
     
     Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
@@ -27,6 +29,7 @@ public interface IProviderService
         DateTime? fromDate = null,
         DateTime? toDate = null,
         string? folder = null,
+        bool flaggedOnly = false,
         CancellationToken cancellationToken = default);
     
     Task<EmailMessage?> GetEmailDetailsAsync(
@@ -119,6 +122,15 @@ public interface IProviderService
         string accountId,
         string emailId,
         bool isRead,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sets or clears the follow-up flag (Gmail: the star) on an email.
+    /// </summary>
+    Task SetEmailFlagAsync(
+        string accountId,
+        string emailId,
+        bool isFlagged,
         CancellationToken cancellationToken = default);
 
     /// <returns>

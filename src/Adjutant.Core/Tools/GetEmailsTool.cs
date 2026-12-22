@@ -18,15 +18,16 @@ public sealed class GetEmailsTool(
     IProviderServiceFactory providerFactory,
     ILogger<GetEmailsTool> logger)
 {
-    [McpServerTool, Description("Get recent emails from one or all accounts, sorted newest first. Returns id, accountId, subject, from, receivedDateTime, isRead, hasAttachments, isDraft, draftId (the id the draft tools take; null unless isDraft). Use get_email_details for full body content. Use accountId from list_accounts to scope to a specific account.")]
+    [McpServerTool, Description("Get recent emails from one or all accounts, sorted newest first. Returns id, accountId, subject, from, receivedDateTime, isRead, isFlagged, hasAttachments, isDraft, draftId (the id the draft tools take; null unless isDraft). Use get_email_details for full body content. Use accountId from list_accounts to scope to a specific account.")]
     public async Task<string> GetEmails(
         [Description("Account ID to query, or omit for all accounts. Obtain from list_accounts.")] string? accountId = null,
         [Description("Maximum number of emails to return per account (default 20)")] int count = 20,
         [Description("If true, only return unread emails")] bool unreadOnly = false,
-        [Description("Folder to read instead of the default view: 'inbox', 'archive', 'trash', 'spam', 'drafts', 'sentitems' (aliases 'deleteditems'='trash', 'junkemail'='spam'), or a folder ID (Microsoft), label ID (Google) or folder name (IMAP). Use this to find a message after move_email.")] string? folder = null)
+        [Description("Folder to read instead of the default view: 'inbox', 'archive', 'trash', 'spam', 'drafts', 'sentitems' (aliases 'deleteditems'='trash', 'junkemail'='spam'), or a folder ID (Microsoft), label ID (Google) or folder name (IMAP). Use this to find a message after move_email.")] string? folder = null,
+        [Description("If true, only return flagged emails (starred on Gmail). Covers the same folder as the call without it, so pass folder to look elsewhere.")] bool flaggedOnly = false)
     {
-        logger.LogInformation("Getting emails: accountId={AccountId}, count={Count}, unreadOnly={UnreadOnly}, folder={Folder}",
-            accountId, count, unreadOnly, folder);
+        logger.LogInformation("Getting emails: accountId={AccountId}, count={Count}, unreadOnly={UnreadOnly}, folder={Folder}, flaggedOnly={FlaggedOnly}",
+            accountId, count, unreadOnly, folder, flaggedOnly);
 
         // A failed account is reported here rather than being indistinguishable from one with no data.
         var warnings = new List<object>();
@@ -62,7 +63,7 @@ public sealed class GetEmailsTool(
                 try
                 {
                     var provider = providerFactory.GetProvider(account!.Provider);
-                    var emails = await provider.GetEmailsAsync(account.Id, count, unreadOnly, folder, CancellationToken.None);
+                    var emails = await provider.GetEmailsAsync(account.Id, count, unreadOnly, folder, flaggedOnly, CancellationToken.None);
                     return emails;
                 }
                 catch (Exception ex)
@@ -91,6 +92,7 @@ public sealed class GetEmailsTool(
                     from = e.From,
                     receivedDateTime = e.ReceivedDateTime,
                     isRead = e.IsRead,
+                    isFlagged = e.IsFlagged,
                     hasAttachments = e.HasAttachments,
                     isDraft = e.IsDraft,
                     draftId = e.DraftId

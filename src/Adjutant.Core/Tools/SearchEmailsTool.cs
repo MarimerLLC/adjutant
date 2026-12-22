@@ -18,17 +18,18 @@ public sealed class SearchEmailsTool(
     IProviderServiceFactory providerFactory,
     ILogger<SearchEmailsTool> logger)
 {
-    [McpServerTool, Description("Search emails by keyword across one or all accounts. Returns id, accountId, subject, from, receivedDateTime, isRead, hasAttachments, isDraft, draftId (the id the draft tools take; null unless isDraft). Use get_email_details for full body content.")]
+    [McpServerTool, Description("Search emails by keyword across one or all accounts. Returns id, accountId, subject, from, receivedDateTime, isRead, isFlagged, hasAttachments, isDraft, draftId (the id the draft tools take; null unless isDraft). Use get_email_details for full body content.")]
     public async Task<string> SearchEmails(
         [Description("Full-text search query (searches subject and body). Supports keywords, sender addresses, and phrases.")] string query,
         [Description("Account ID to search, or omit for all accounts. Obtain from list_accounts.")] string? accountId = null,
         [Description("Maximum number of results to return per account (default 20)")] int count = 20,
         [Description("Only return emails received on or after this date (ISO 8601 format, e.g. '2026-02-01')")] DateTime? fromDate = null,
         [Description("Only return emails received on or before this date (ISO 8601 format, e.g. '2026-02-28')")] DateTime? toDate = null,
-        [Description("Folder to search instead of the default scope: 'inbox', 'archive', 'trash', 'spam', 'drafts', 'sentitems' (aliases 'deleteditems'='trash', 'junkemail'='spam'), or a folder ID (Microsoft), label ID (Google) or folder name (IMAP). Use this to find a message after move_email.")] string? folder = null)
+        [Description("Folder to search instead of the default scope: 'inbox', 'archive', 'trash', 'spam', 'drafts', 'sentitems' (aliases 'deleteditems'='trash', 'junkemail'='spam'), or a folder ID (Microsoft), label ID (Google) or folder name (IMAP). Use this to find a message after move_email.")] string? folder = null,
+        [Description("If true, only return flagged emails (starred on Gmail)")] bool flaggedOnly = false)
     {
-        logger.LogInformation("Searching emails: queryLength={QueryLength}, accountId={AccountId}, count={Count}, folder={Folder}",
-            query?.Length ?? 0, accountId, count, folder);
+        logger.LogInformation("Searching emails: queryLength={QueryLength}, accountId={AccountId}, count={Count}, folder={Folder}, flaggedOnly={FlaggedOnly}",
+            query?.Length ?? 0, accountId, count, folder, flaggedOnly);
 
         if (string.IsNullOrWhiteSpace(query))
             throw new McpException("query is required");
@@ -68,7 +69,7 @@ public sealed class SearchEmailsTool(
                 {
                     var provider = providerFactory.GetProvider(account!.Provider);
                     var emails = await provider.SearchEmailsAsync(
-                        account.Id, query, count, fromDate, toDate, folder, CancellationToken.None);
+                        account.Id, query, count, fromDate, toDate, folder, flaggedOnly, CancellationToken.None);
                     return emails;
                 }
                 catch (Exception ex)
@@ -97,6 +98,7 @@ public sealed class SearchEmailsTool(
                     from = e.From,
                     receivedDateTime = e.ReceivedDateTime,
                     isRead = e.IsRead,
+                    isFlagged = e.IsFlagged,
                     hasAttachments = e.HasAttachments,
                     isDraft = e.IsDraft,
                     draftId = e.DraftId

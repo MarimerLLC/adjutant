@@ -155,10 +155,12 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
 
     public async Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, CancellationToken cancellationToken = default)
     {
         var folderXml = FolderId(folder ?? "inbox");
-        var query = unreadOnly ? new XElement(M + "QueryString", "isread:false") : null;
+        var terms = new List<string>();
+        if (unreadOnly) terms.Add("isread:false");
+        if (flaggedOnly) terms.Add("isflagged:true");
         var operation = new XElement(M + "FindItem", new XAttribute("Traversal", "Shallow"),
             EmailSummaryShape(),
             new XElement(M + "IndexedPageItemView",
@@ -167,7 +169,7 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
             new XElement(M + "SortOrder", new XElement(T + "FieldOrder",
                 new XAttribute("Order", "Descending"), new XElement(T + "FieldURI", new XAttribute("FieldURI", "item:DateTimeReceived")))),
             new XElement(M + "ParentFolderIds", folderXml));
-        if (query is not null) operation.Add(query);
+        if (terms.Count > 0) operation.Add(new XElement(M + "QueryString", string.Join(" ", terms)));
 
         var doc = await SendAsync(accountId, operation, cancellationToken);
         return MailItems(doc)
@@ -177,11 +179,14 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
 
     public async Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, string query, int count = 20, DateTime? fromDate = null,
-        DateTime? toDate = null, string? folder = null, CancellationToken cancellationToken = default)
+        DateTime? toDate = null, string? folder = null, bool flaggedOnly = false,
+        CancellationToken cancellationToken = default)
     {
         // Exchange rejects FindItem with both Restriction and QueryString. Use AQS exclusively.
         var terms = new List<string>();
-        if (!string.IsNullOrWhiteSpace(query)) terms.Add(query.Trim());
+        // The parentheses keep an OR in the caller's query from swallowing the flag term.
+        if (!string.IsNullOrWhiteSpace(query)) terms.Add(flaggedOnly ? $"({query.Trim()})" : query.Trim());
+        if (flaggedOnly) terms.Add("isflagged:true");
         if (fromDate.HasValue) terms.Add($"received:>={fromDate.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}");
         if (toDate.HasValue) terms.Add($"received:<={toDate.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}");
 
@@ -211,7 +216,7 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
                 new XElement(T + "BodyType", "HTML"),
                 new XElement(T + "AdditionalProperties",
                     Field("item:Body"), Field("message:IsRead"), Field("item:HasAttachments"),
-                    Field("item:Attachments"), Field("message:ToRecipients"), Field("message:CcRecipients"), Field("item:IsDraft"))),
+                    Field("item:Attachments"), Field("message:ToRecipients"), Field("message:CcRecipients"), Field("item:IsDraft"), Field("item:Flag"))),
             new XElement(M + "ItemIds", new XElement(T + "ItemId", new XAttribute("Id", itemId))));
 
         var doc = await SendAsync(accountId, operation, cancellationToken);
@@ -285,6 +290,13 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
             new XAttribute("ConflictResolution", "AlwaysOverwrite"),
             new XElement(M + "ItemChanges", change));
         await SendAsync(accountId, update, cancellationToken);
+    }
+
+    public async Task SetEmailFlagAsync(string accountId, string emailId, bool isFlagged, CancellationToken cancellationToken = default)
+    {
+        var (_, itemId) = ParseEmailId(emailId);
+        var flag = new XElement(T + "Flag", new XElement(T + "FlagStatus", isFlagged ? "Flagged" : "NotFlagged"));
+        await UpdateItemAsync(accountId, itemId, [MessageField("SetItemField", "item:Flag", flag)], cancellationToken);
     }
 
     public async Task<string?> MoveEmailAsync(string accountId, string emailId, string destinationFolder, CancellationToken cancellationToken = default)
@@ -859,7 +871,7 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
     #region Helpers
 
     private static XElement EmailSummaryShape() => new(M + "ItemShape", new XElement(T + "BaseShape", "IdOnly"),
-        new XElement(T + "AdditionalProperties", Field("item:Subject"), Field("item:DateTimeReceived"), Field("message:From"), Field("message:IsRead"), Field("item:HasAttachments"), Field("item:IsDraft")));
+        new XElement(T + "AdditionalProperties", Field("item:Subject"), Field("item:DateTimeReceived"), Field("message:From"), Field("message:IsRead"), Field("item:HasAttachments"), Field("item:IsDraft"), Field("item:Flag")));
 
     /// <summary>
     /// EWS returns meeting invitations, responses and cancellations as their own item types, not
@@ -919,6 +931,7 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
             BodyFormat = string.Equals((string?)bodyElement?.Attribute("BodyType"), "HTML", StringComparison.OrdinalIgnoreCase) ? "html" : "text",
             ReceivedDateTime = received,
             IsRead = string.Equals(Child(item, "IsRead"), "true", StringComparison.OrdinalIgnoreCase),
+            IsFlagged = Child(item.Elements().FirstOrDefault(e => e.Name.LocalName == "Flag"), "FlagStatus") == "Flagged",
             HasAttachments = string.Equals(Child(item, "HasAttachments"), "true", StringComparison.OrdinalIgnoreCase),
             Attachments = attachments,
             IsDraft = string.Equals(Child(item, "IsDraft"), "true", StringComparison.OrdinalIgnoreCase),
