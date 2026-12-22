@@ -48,7 +48,7 @@ public class EmailDraftFieldsOutputTests
     [TestMethod]
     public async Task GetEmails_ReportsDraftFields()
     {
-        var (regExp, provExp, factExp) = Wire(p => p.Setups.GetEmailsAsync("acc-1", Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        var (regExp, provExp, factExp) = Wire(p => p.Setups.GetEmailsAsync("acc-1", Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>([Draft(), TestData.CreateEmail(id: "e2", accountId: "acc-1")])));
 
         var result = await new GetEmailsTool(regExp.Instance(), factExp.Instance(), NullLogger<GetEmailsTool>.Instance)
@@ -62,7 +62,7 @@ public class EmailDraftFieldsOutputTests
     [TestMethod]
     public async Task SearchEmails_ReportsDraftFields()
     {
-        var (regExp, provExp, factExp) = Wire(p => p.Setups.SearchEmailsAsync("acc-1", "draft", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        var (regExp, provExp, factExp) = Wire(p => p.Setups.SearchEmailsAsync("acc-1", "draft", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>([Draft()])));
 
         var result = await new SearchEmailsTool(regExp.Instance(), factExp.Instance(), NullLogger<SearchEmailsTool>.Instance)

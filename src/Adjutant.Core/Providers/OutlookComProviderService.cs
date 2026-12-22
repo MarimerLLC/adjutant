@@ -75,6 +75,7 @@ public class OutlookComProviderService : IOutlookComProviderService
         int count = 20, 
         bool unreadOnly = false, 
         string? folder = null,
+        bool flaggedOnly = false,
         CancellationToken cancellationToken = default)
     {
         var token = await GetAccessTokenAsync(accountId, cancellationToken);
@@ -88,12 +89,8 @@ public class OutlookComProviderService : IOutlookComProviderService
             {
                 config.QueryParameters.Top = count;
                 config.QueryParameters.Orderby = ["receivedDateTime desc"];
-                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview", "isDraft"];
-                
-                if (unreadOnly)
-                {
-                    config.QueryParameters.Filter = "isRead eq false";
-                }
+                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview", "isDraft", "flag"];
+                config.QueryParameters.Filter = GraphMailFlags.ListFilter(unreadOnly, flaggedOnly);
             }, cancellationToken);
 
             var result = new List<EmailMessage>();
@@ -114,6 +111,7 @@ public class OutlookComProviderService : IOutlookComProviderService
                         BodyFormat = "text",
                         ReceivedDateTime = message.ReceivedDateTime?.UtcDateTime ?? DateTime.MinValue,
                         IsRead = message.IsRead ?? false,
+                        IsFlagged = GraphMailFlags.IsFlagged(message),
                         HasAttachments = message.HasAttachments ?? false,
                         IsDraft = message.IsDraft ?? false,
                         DraftId = message.IsDraft == true ? message.Id : null
@@ -138,6 +136,7 @@ public class OutlookComProviderService : IOutlookComProviderService
         DateTime? fromDate = null, 
         DateTime? toDate = null, 
         string? folder = null,
+        bool flaggedOnly = false,
         CancellationToken cancellationToken = default)
     {
         var token = await GetAccessTokenAsync(accountId, cancellationToken);
@@ -154,9 +153,9 @@ public class OutlookComProviderService : IOutlookComProviderService
                 query.Length, fromDate, toDate);
 
             // $orderby is not supported with $search — sort client-side instead. Request more
-            // results when dates are filtered client-side.
-            var top = (fromDate.HasValue || toDate.HasValue) ? count * 3 : count;
-            string[] select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview", "isDraft"];
+            // results when dates or flags are filtered client-side.
+            var top = flaggedOnly ? GraphMailFlags.SearchPageSize : (fromDate.HasValue || toDate.HasValue) ? count * 3 : count;
+            string[] select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "bodyPreview", "isDraft", "flag"];
             var search = GraphSearchQueryBuilder.Build(query);
 
             // Without a folder, search the whole mailbox. Mailbox-wide $search doesn't return
@@ -175,10 +174,14 @@ public class OutlookComProviderService : IOutlookComProviderService
                     config.QueryParameters.Search = search;
                 }, cancellationToken);
 
+            var found = flaggedOnly
+                ? await GraphMailFlags.CollectFlaggedAsync(graphClient, messages, count, fromDate, toDate, cancellationToken)
+                : messages?.Value;
+
             var result = new List<EmailMessage>();
-            if (messages?.Value != null)
+            if (found != null)
             {
-                foreach (var message in messages.Value)
+                foreach (var message in found)
                 {
                     var receivedDate = message.ReceivedDateTime?.UtcDateTime ?? DateTime.MinValue;
                     
@@ -201,6 +204,7 @@ public class OutlookComProviderService : IOutlookComProviderService
                         BodyFormat = "text",
                         ReceivedDateTime = receivedDate,
                         IsRead = message.IsRead ?? false,
+                        IsFlagged = GraphMailFlags.IsFlagged(message),
                         HasAttachments = message.HasAttachments ?? false,
                         IsDraft = message.IsDraft ?? false,
                         DraftId = message.IsDraft == true ? message.Id : null
@@ -236,7 +240,7 @@ public class OutlookComProviderService : IOutlookComProviderService
 
             var message = await graphClient.Me.Messages[emailId].GetAsync(config =>
             {
-                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "body", "internetMessageHeaders", "isDraft"];
+                config.QueryParameters.Select = ["id", "subject", "from", "toRecipients", "ccRecipients", "receivedDateTime", "isRead", "hasAttachments", "body", "internetMessageHeaders", "isDraft", "flag"];
             }, cancellationToken);
 
             if (message == null)
@@ -277,6 +281,7 @@ public class OutlookComProviderService : IOutlookComProviderService
                 BodyFormat = message.Body?.ContentType == BodyType.Html ? "html" : "text",
                 ReceivedDateTime = message.ReceivedDateTime?.UtcDateTime ?? DateTime.MinValue,
                 IsRead = message.IsRead ?? false,
+                IsFlagged = GraphMailFlags.IsFlagged(message),
                 HasAttachments = message.HasAttachments ?? false,
                 IsDraft = message.IsDraft ?? false,
                 DraftId = message.IsDraft == true ? message.Id : null,
@@ -562,6 +567,30 @@ public class OutlookComProviderService : IOutlookComProviderService
         {
             _logger.LogError(ex, "Error marking email {EmailId} as {ReadStatus} for Outlook.com account {AccountId}", 
                 emailId, isRead ? "read" : "unread", accountId);
+            throw;
+        }
+    }
+
+    public async Task SetEmailFlagAsync(
+        string accountId,
+        string emailId,
+        bool isFlagged,
+        CancellationToken cancellationToken = default)
+    {
+        var token = await GetAccessTokenAsync(accountId, cancellationToken);
+
+        try
+        {
+            var graphClient = new GraphServiceClient(new BearerTokenAuthenticationProvider(token));
+            await GraphMailFlags.SetAsync(graphClient, emailId, isFlagged, cancellationToken);
+
+            _logger.LogInformation("Set flag of email {EmailId} to {IsFlagged} for Outlook.com account {AccountId}",
+                emailId, isFlagged, accountId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error setting flag of email {EmailId} to {IsFlagged} for Outlook.com account {AccountId}",
+                emailId, isFlagged, accountId);
             throw;
         }
     }

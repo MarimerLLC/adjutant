@@ -406,9 +406,18 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
 
     // ── Email operations ─────────────────────────────────────────────
 
+    internal static SearchQuery BuildListQuery(bool unreadOnly, bool flaggedOnly) =>
+        (unreadOnly, flaggedOnly) switch
+        {
+            (true, true) => SearchQuery.NotSeen.And(SearchQuery.Flagged),
+            (true, false) => SearchQuery.NotSeen,
+            (false, true) => SearchQuery.Flagged,
+            _ => SearchQuery.All
+        };
+
     public async Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, CancellationToken cancellationToken = default)
     {
         var cfg = await ResolveConfigAsync(accountId);
         var requestedFolder = folder;
@@ -416,15 +425,7 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         {
             var (folder, folderName) = await OpenListFolderAsync(client, cfg, requestedFolder, cancellationToken);
 
-            IList<UniqueId> uids;
-            if (unreadOnly)
-            {
-                uids = await folder.SearchAsync(SearchQuery.NotSeen, cancellationToken);
-            }
-            else
-            {
-                uids = (await folder.SearchAsync(SearchQuery.All, cancellationToken)).ToList();
-            }
+            var uids = await folder.SearchAsync(BuildListQuery(unreadOnly, flaggedOnly), cancellationToken);
 
             var newest = uids.OrderByDescending(u => u.Id).Take(count).ToList();
             if (newest.Count == 0)
@@ -442,7 +443,7 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
     public async Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, string query, int count = 20,
         DateTime? fromDate = null, DateTime? toDate = null, string? folder = null,
-        CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, CancellationToken cancellationToken = default)
     {
         var cfg = await ResolveConfigAsync(accountId);
         var requestedFolder = folder;
@@ -460,6 +461,8 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
                 search = search.And(SearchQuery.DeliveredAfter(fromDate.Value));
             if (toDate.HasValue)
                 search = search.And(SearchQuery.DeliveredBefore(toDate.Value));
+            if (flaggedOnly)
+                search = search.And(SearchQuery.Flagged);
 
             var uids = (await folder.SearchAsync(search, cancellationToken))
                 .OrderByDescending(u => u.Id)
@@ -503,8 +506,9 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
                 .FirstOrDefault();
             var isRead = summary?.Flags?.HasFlag(MessageFlags.Seen) ?? true;
             var isDraft = summary?.Flags?.HasFlag(MessageFlags.Draft) ?? false;
+            var isFlagged = summary?.Flags?.HasFlag(MessageFlags.Flagged) ?? false;
 
-            return MessageToEmail(message, folderName, uidValidity, uid, accountId, isRead, isDraft);
+            return MessageToEmail(message, folderName, uidValidity, uid, accountId, isRead, isDraft, isFlagged);
         }, cancellationToken);
     }
 
@@ -912,6 +916,25 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         }, cancellationToken);
     }
 
+    public async Task SetEmailFlagAsync(
+        string accountId, string emailId, bool isFlagged, CancellationToken cancellationToken = default)
+    {
+        var (folderName, uidValidity, uid) = ParseEmailId(emailId);
+        var cfg = await ResolveConfigAsync(accountId);
+
+        await WithImapAsync(cfg, async client =>
+        {
+            var folder = await OpenFolderAsync(client, folderName, FolderAccess.ReadWrite, cancellationToken);
+            EnsureUidValidity(folder, uidValidity, accountId, folderName);
+
+            var ids = new[] { new UniqueId(uid) };
+            if (isFlagged)
+                await folder.AddFlagsAsync(ids, MessageFlags.Flagged, true, cancellationToken);
+            else
+                await folder.RemoveFlagsAsync(ids, MessageFlags.Flagged, true, cancellationToken);
+        }, cancellationToken);
+    }
+
     public async Task<string?> MoveEmailAsync(
         string accountId, string emailId, string destinationFolder,
         CancellationToken cancellationToken = default)
@@ -1127,6 +1150,7 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
             BodyFormat = "text",
             ReceivedDateTime = (s.InternalDate ?? envelope?.Date ?? DateTimeOffset.MinValue).UtcDateTime,
             IsRead = s.Flags?.HasFlag(MessageFlags.Seen) ?? false,
+            IsFlagged = s.Flags?.HasFlag(MessageFlags.Flagged) ?? false,
             IsDraft = s.Flags?.HasFlag(MessageFlags.Draft) ?? false,
             DraftId = s.Flags?.HasFlag(MessageFlags.Draft) == true ? FormatEmailId(folder, uidValidity, s.UniqueId.Id) : null,
             HasAttachments = hasAttachments,
@@ -1135,7 +1159,8 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
     }
 
     private static EmailMessage MessageToEmail(
-        MimeMessage m, string folder, uint uidValidity, uint uid, string accountId, bool isRead, bool isDraft = false)
+        MimeMessage m, string folder, uint uidValidity, uint uid, string accountId, bool isRead, bool isDraft = false,
+        bool isFlagged = false)
     {
         var from = m.From.Mailboxes.FirstOrDefault();
         var (body, format) = ExtractBody(m);
@@ -1166,6 +1191,7 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
             BodyFormat = format,
             ReceivedDateTime = m.Date.UtcDateTime,
             IsRead = isRead,
+            IsFlagged = isFlagged,
             IsDraft = isDraft,
             DraftId = isDraft ? FormatEmailId(folder, uidValidity, uid) : null,
             HasAttachments = attachments.Count > 0,

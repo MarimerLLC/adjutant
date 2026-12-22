@@ -71,7 +71,7 @@ public class McpAccountScopeTests
     {
         var provider = new IProviderServiceCreateExpectations();
         provider.Setups.SearchEmailsAsync(
-                "allowed", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+                "allowed", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>([TestData.CreateEmail(accountId: "allowed")]));
         provider.Setups.SendEmailAsync(
                 "allowed", "recipient@example.com", "Subject", "", "html",

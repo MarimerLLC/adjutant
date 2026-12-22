@@ -57,7 +57,7 @@ public class SearchEmailsToolTests
 
         var provExp = new IProviderServiceCreateExpectations();
         provExp.Setups.SearchEmailsAsync(
-            "acc-1", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            "acc-1", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>(emails));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();
@@ -99,7 +99,7 @@ public class SearchEmailsToolTests
 
         var provExp = new IProviderServiceCreateExpectations();
         provExp.Setups.SearchEmailsAsync(
-            "acc-1", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            "acc-1", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>(emails));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();
@@ -133,12 +133,12 @@ public class SearchEmailsToolTests
 
         var prov1Exp = new IProviderServiceCreateExpectations();
         prov1Exp.Setups.SearchEmailsAsync(
-            "acc-1", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            "acc-1", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>(emails1));
 
         var prov2Exp = new IProviderServiceCreateExpectations();
         prov2Exp.Setups.SearchEmailsAsync(
-            "acc-2", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            "acc-2", "test", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>(emails2));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();
@@ -187,7 +187,7 @@ public class SearchEmailsToolTests
             .ReturnValue(Task.FromResult<AccountInfo?>(account));
 
         var provExp = new IProviderServiceCreateExpectations();
-        provExp.Setups.SearchEmailsAsync("acc-1", "invoice", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        provExp.Setups.SearchEmailsAsync("acc-1", "invoice", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromException<IEnumerable<EmailMessage>>(new HttpRequestException("no route to host")));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();
@@ -220,7 +220,7 @@ public class SearchEmailsToolTests
 
         var provExp = new IProviderServiceCreateExpectations();
         provExp.Setups.SearchEmailsAsync(
-            "acc-1", "invoice", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), "spam", Arg.Any<CancellationToken>())
+            "acc-1", "invoice", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(), "spam", Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>([]));
 
         var factExp = new IProviderServiceFactoryCreateExpectations();

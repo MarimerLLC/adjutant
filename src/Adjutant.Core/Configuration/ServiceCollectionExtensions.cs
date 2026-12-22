@@ -112,6 +112,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<EmailDraftTools>();
         services.AddSingleton<DeleteEmailTool>();
         services.AddSingleton<MarkEmailAsReadTool>();
+        services.AddSingleton<FlagEmailTool>();
         services.AddSingleton<MoveEmailTool>();
         services.AddSingleton<BulkDeleteEmailsTool>();
         services.AddSingleton<BulkMarkEmailsAsReadTool>();

@@ -127,6 +127,7 @@ public class Program
                     .WithTools<Adjutant.Core.Tools.EmailDraftTools>()
                     .WithTools<Adjutant.Core.Tools.DeleteEmailTool>()
                     .WithTools<Adjutant.Core.Tools.MarkEmailAsReadTool>()
+                    .WithTools<Adjutant.Core.Tools.FlagEmailTool>()
                     .WithTools<Adjutant.Core.Tools.MoveEmailTool>()
                     .WithTools<Adjutant.Core.Tools.BulkDeleteEmailsTool>()
                     .WithTools<Adjutant.Core.Tools.BulkMarkEmailsAsReadTool>()
