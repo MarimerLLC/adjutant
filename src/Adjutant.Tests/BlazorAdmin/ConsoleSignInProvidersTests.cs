@@ -8,8 +8,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Adjutant.Tests.BlazorAdmin;
 
 /// <summary>
-/// Saving a sign-in provider on the Settings page (#158): a changed authority refuses every user
-/// that the provider bound, so it must not take away the last way into the console, and the
+/// Saving a sign-in provider on the Settings page (#158): a changed authority, or a changed
+/// Microsoft client ID, refuses every user that the provider bound, so it must not take away the last way into the console, and the
 /// administrator confirms it first.
 /// </summary>
 [TestClass]
@@ -181,6 +181,77 @@ public class ConsoleSignInProvidersTests
     }
 
     [TestMethod]
+    public async Task AChangedMicrosoftClientId_ThatLocksEveryoneOut_IsRefused()
+    {
+        SignIn(AdminEmail, UserRole.InstanceAdmin, Common, "id");
+
+        var result = await SaveAsync(Common, clientId: "new-id", confirmed: Common);
+
+        Assert.AreEqual(ConsoleSignInProviders.LockOutMessage, result.Error);
+        Assert.AreEqual(0, _settings.Saves);
+        Assert.AreEqual(AdminSignInResult.SubjectMismatch,
+            _users.RecordSignIn(AdminEmail, "microsoft", "subject-for-new-id", Common, "new-id"),
+            "Microsoft gives the same user another subject for another client ID");
+    }
+
+    [TestMethod]
+    [DataRow("id")]
+    [DataRow(null)]
+    public async Task InAutomaticMode_AChangedMicrosoftClientId_BringsTheTokenBack(string? recordedClientId)
+    {
+        // Null: a record from before the client ID was kept.
+        Configure(allowTokenLogin: null);
+        SignIn(AdminEmail, UserRole.InstanceAdmin, Common, recordedClientId);
+
+        var warned = await SaveAsync(Common, clientId: "new-id");
+        Assert.AreEqual(1, warned.UsersToRefuse);
+        Assert.AreEqual("subject", warned.ValuesToClear);
+        Assert.IsFalse((await SaveAsync(Common, clientId: "other-id", confirmed: Common, confirmedClientId: "new-id")).Saved,
+            "a confirmation for another client ID does not count");
+
+        Assert.IsTrue((await SaveAsync(Common, clientId: "new-id", confirmed: Common)).Saved);
+        Assert.IsTrue(_config.CurrentValue.IsTokenLoginAllowed(_users));
+
+        // Moving back lets the administrator in again.
+        Assert.IsTrue((await SaveAsync(Common, clientId: "id")).Saved);
+        Assert.IsFalse(_config.CurrentValue.IsTokenLoginAllowed(_users));
+    }
+
+    [TestMethod]
+    public async Task AChangeOfBothValues_NamesBothValuesToClear()
+    {
+        Configure(allowTokenLogin: true);
+        SignIn(AdminEmail, UserRole.InstanceAdmin, Common, "id");
+
+        Assert.AreEqual("authority and subject", (await SaveAsync(Tenant, clientId: "new-id")).ValuesToClear);
+    }
+
+    [TestMethod]
+    public async Task AChangedGoogleClientId_KeepsTheSubjects_AndIsSaved()
+    {
+        _users.RecordSignIn(AdminEmail, "google", "g", "https://accounts.google.com", "id");
+        _users.SetRole(AdminEmail, UserRole.InstanceAdmin);
+
+        var result = await _providers.SaveAsync(Admin, "google", "https://accounts.google.com", "new-id", null);
+
+        Assert.IsTrue(result.Saved);
+        Assert.IsFalse(_config.CurrentValue.LocksOut(_users.List()));
+    }
+
+    [TestMethod]
+    public void AClearedSubject_AdoptsTheNewClientId()
+    {
+        SignIn(AdminEmail, UserRole.InstanceAdmin, Common, "old-id");
+        Assert.IsTrue(_config.CurrentValue.LocksOut(_users.List()));
+
+        _users.TryUpdate(AdminEmail, u => u with { Subject = null }, (_, _) => true);
+
+        Assert.IsFalse(_config.CurrentValue.LocksOut(_users.List()));
+        Assert.AreEqual(AdminSignInResult.Recognized, _users.RecordSignIn(AdminEmail, "microsoft", "new-sub", Common, "id"));
+        Assert.AreEqual("id", _users.Find(AdminEmail)!.ClientId);
+    }
+
+    [TestMethod]
     public async Task AMember_CannotSaveAProvider()
     {
         var member = new ConsoleActor(MemberEmail, UserRole.Member, false);
@@ -205,17 +276,21 @@ public class ConsoleSignInProvidersTests
             new ConsoleAudit(NullLogger<ConsoleAudit>.Instance), _gate);
     }
 
-    private void SignIn(string email, UserRole role, string? authority)
+    private void SignIn(string email, UserRole role, string? authority, string? clientId = null)
     {
-        _users.RecordSignIn(email, "microsoft", "sub-" + email, authority);
+        _users.RecordSignIn(email, "microsoft", "sub-" + email, authority, clientId);
         _users.SetRole(email, role);
     }
 
-    private Task<ProviderSaveResult> SaveAsync(string authority, string? confirmed = null) =>
-        _providers.SaveAsync(Admin, "microsoft", authority, "id", null, confirmed);
+    /// <param name="confirmed">The confirmed authority, or null for no confirmation.</param>
+    /// <param name="confirmedClientId">The confirmed client ID; <paramref name="clientId"/> when null.</param>
+    private Task<ProviderSaveResult> SaveAsync(
+        string authority, string? confirmed = null, string clientId = "id", string? confirmedClientId = null) =>
+        _providers.SaveAsync(Admin, "microsoft", authority, clientId, null,
+            confirmed is null ? null : new ProviderBinding(confirmed, confirmedClientId ?? clientId));
 
-    private static AdminAuthProviderConfiguration Provider(string authority) =>
-        new() { Authority = authority, ClientId = "id", ClientSecret = "secret" };
+    private static AdminAuthProviderConfiguration Provider(string authority, string clientId = "id") =>
+        new() { Authority = authority, ClientId = clientId, ClientSecret = "secret" };
 
     private sealed class FakeSettings(TestOptionsMonitor<AdminAuthConfiguration> config) : IAdminAuthConfigurationService
     {
@@ -232,7 +307,7 @@ public class ConsoleSignInProvidersTests
             var next = new AdminAuthConfiguration { AllowedEmails = now.AllowedEmails, AllowTokenLogin = now.AllowTokenLogin };
             foreach (var (name, provider) in now.Providers)
                 next.Providers[name] = provider;
-            next.Providers[scheme] = Provider(authority.Trim());
+            next.Providers[scheme] = Provider(authority.Trim(), clientId.Trim());
 
             if (ReloadDelay == TimeSpan.Zero)
                 config.Set(next);

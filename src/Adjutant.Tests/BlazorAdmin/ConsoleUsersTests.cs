@@ -303,8 +303,8 @@ public class ConsoleUsersTests
         public IReadOnlyList<AdminUser> List() => inner.List();
         public bool HasRecordedSignIn(IEnumerable<string> providers) => inner.HasRecordedSignIn(providers);
         public AdminUser? Find(string? email) => inner.Find(email);
-        public AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null) =>
-            inner.RecordSignIn(email, provider, subject, authority);
+        public AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null, string? clientId = null) =>
+            inner.RecordSignIn(email, provider, subject, authority, clientId);
         public bool Remove(string email) => inner.Remove(email);
         public void SetRole(string email, UserRole role) => inner.SetRole(email, role);
         public void SetEnabled(string email, bool enabled) => inner.SetEnabled(email, enabled);

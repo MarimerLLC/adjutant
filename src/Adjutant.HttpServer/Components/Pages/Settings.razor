@@ -104,7 +104,7 @@
                 <i class="bi bi-exclamation-triangle me-1"></i>
                 <strong>Not saved yet.</strong>
                 @_usersToRefuse @(_usersToRefuse == 1 ? "user" : "users") signed in through this provider
-                will be refused until their <code>authority</code> value is cleared in
+                will be refused until the <code>@_valuesToClear</code> of their records is cleared in
                 <code>admin-users.json</code> on the host.
                 <div class="mt-2">
                     <button class="btn btn-warning btn-sm" @onclick="ConfirmProviderAsync" disabled="@_busy">Save anyway</button>
@@ -167,10 +167,11 @@
     private string _clientSecret = "";
     private bool _hasStoredSecret;
 
-    // Set while a changed authority waits for a confirmation: how many users it refuses, and the
-    // authority that the warning is about.
+    // Set while a changed authority or client ID waits for a confirmation: how many users it
+    // refuses, what lets them in again, and the settings that the warning is about.
     private int _usersToRefuse;
-    private string? _authorityToConfirm;
+    private string _valuesToClear = "";
+    private ProviderBinding? _toConfirm;
 
     private string? _message;
     private string? _error;
@@ -215,16 +216,16 @@
     private void ClearConfirmation()
     {
         _usersToRefuse = 0;
-        _authorityToConfirm = null;
+        _toConfirm = null;
     }
 
-    private Task SaveProviderAsync() => SaveProviderAsync(confirmedAuthority: null);
+    private Task SaveProviderAsync() => SaveProviderAsync(confirmed: null);
 
-    // Confirms only the authority that the warning was about: when the field changed since, the
-    // save warns again.
-    private Task ConfirmProviderAsync() => SaveProviderAsync(_authorityToConfirm);
+    // Confirms only the settings that the warning was about: when a field changed since, the save
+    // warns again.
+    private Task ConfirmProviderAsync() => SaveProviderAsync(_toConfirm);
 
-    private async Task SaveProviderAsync(string? confirmedAuthority)
+    private async Task SaveProviderAsync(ProviderBinding? confirmed)
     {
         ClearConfirmation();
 
@@ -246,12 +247,13 @@
                 ? null
                 : PasswordProtector.Protect(_clientSecret);
 
-            var result = await SignInProviders.SaveAsync(_actor, _scheme, _authority, _clientId, secret, confirmedAuthority);
+            var result = await SignInProviders.SaveAsync(_actor, _scheme, _authority, _clientId, secret, confirmed);
             if (!result.Saved)
             {
                 _error = result.Error;
                 _usersToRefuse = result.UsersToRefuse;
-                _authorityToConfirm = _authority;
+                _valuesToClear = result.ValuesToClear;
+                _toConfirm = new ProviderBinding(_authority, _clientId);
                 return;
             }
 

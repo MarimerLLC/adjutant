@@ -114,7 +114,7 @@
         }
 
         await AdminAuthConfig.AddAllowedEmailAsync(pending.Email);
-        AdminUsers.RecordSignIn(pending.Email, pending.Provider, pending.Subject, pending.Authority);
+        AdminUsers.RecordSignIn(pending.Email, pending.Provider, pending.Subject, pending.Authority, pending.ClientId);
         // The person who claims a fresh server is its instance administrator.
         AdminUsers.SetRole(pending.Email, UserRole.InstanceAdmin);
 

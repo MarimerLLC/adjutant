@@ -1071,10 +1071,11 @@ sign-in has actually worked:
 
 Replacing a provider counts as starting over: a sign-in recorded through a provider that has
 since been removed does not turn token login off. The same applies when you move a provider to a
-different authority: its users are bound to the old one, so in automatic mode token login comes back
-when no other instance administrator can sign in. When token login is **Always off** and nobody else
-could sign in, **Settings** refuses the change. Set it to **Always on**, change the authority, let an
-instance administrator sign in again, and then set it back.
+different authority, or change the client ID of the Microsoft provider: its users are bound to the
+old one, so in automatic mode token login comes back when no other instance administrator can sign
+in. When token login is **Always off** and nobody else could sign in, **Settings** refuses the
+change. Set it to **Always on** and change the provider. Then clear the bound values on the host (see
+[below](#what-is-enforced-at-sign-in)), let an instance administrator sign in again, and set it back.
 
 Accounts and MCP keys that you create in a token session have no owner. They are in the legacy
 shared scope, which members cannot reach. Give such an account to a user with **Assign owner** on
@@ -1109,7 +1110,10 @@ keeps working, so both forms are valid. Because the encryption is tied to that k
 - The address must match the allow-list.
 - The provider's subject identifier is bound on first sign-in and must match on later ones. An
   email address is not a permanent identifier, so this is what stops a reassigned address from
-  inheriting console access. Clear it by removing the user from `admin-users.json`.
+  inheriting console access. Clear it by removing the user from `admin-users.json`. Microsoft gives
+  a user a different subject for each client ID, so when you change the client ID of the Microsoft
+  provider, remove the `subject` value of its users there and restart; otherwise their sign-ins are
+  refused.
 - The provider's authority (its `Authority` setting) is bound on first sign-in too, and must match
   on later ones. The comparison ignores surrounding spaces, a trailing slash and the case of the
   scheme and the host. If you move a provider to a different authority, remove the `authority`

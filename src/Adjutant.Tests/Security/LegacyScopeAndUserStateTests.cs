@@ -224,7 +224,7 @@ public class LegacyScopeAndUserStateTests
         public bool HasRecordedSignIn(IEnumerable<string> providers) => false;
         public AdminUser? Find(string? email) =>
             email is not null && Enabled.TryGetValue(email, out var enabled) ? new AdminUser { Email = email, Enabled = enabled } : null;
-        public AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null) => AdminSignInResult.FirstSignIn;
+        public AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null, string? clientId = null) => AdminSignInResult.FirstSignIn;
         public bool Remove(string email) => Enabled.Remove(email);
     }
 }

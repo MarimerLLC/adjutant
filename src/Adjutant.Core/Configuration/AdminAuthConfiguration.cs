@@ -66,9 +66,9 @@ public class AdminAuthConfiguration
     /// <summary>
     /// True when at least one user is a reachable instance administrator: enabled, an instance
     /// administrator, still on the allow-list, and signed in before through a provider that is
-    /// configured now and still uses the authority that the user is bound to. Such a user can
-    /// always get back into the console without the token. A record without an authority (from
-    /// before the authority check) counts: its next sign-in adopts the current one.
+    /// configured now and still has the settings that the user is bound to (see
+    /// <see cref="IsRefused"/>). Such a user can always get back into the console without the token.
+    /// A record without an authority or a client ID (from before they were kept) counts.
     /// </summary>
     /// <param name="users">The users to count, for example the list after a planned change.</param>
     /// <param name="allowedEntries">The allow-list to use; <see cref="AllowedEmails"/> when null.</param>
@@ -83,18 +83,37 @@ public class AdminAuthConfiguration
         return users.Any(user =>
             user is { Enabled: true, EffectiveRole: UserRole.InstanceAdmin, HasSignedIn: true } &&
             schemes.Contains(user.Provider) &&
-            !IsBoundElsewhere(user, GetProvider(user.Provider)?.Authority) &&
+            !IsRefused(user, GetProvider(user.Provider)?.Authority, GetProvider(user.Provider)?.ClientId) &&
             AdminEmailAllowList.IsAllowed(user.Email, entries));
     }
 
+    /// <summary>The scheme whose subjects are different for each client ID.</summary>
+    private const string PairwiseSubjectScheme = "microsoft";
+
     /// <summary>
-    /// True when the user is bound to a different authority than <paramref name="authority"/>, so
-    /// <see cref="IAdminUserStore.RecordSignIn"/> refuses their sign-in through it.
+    /// True when <see cref="IAdminUserStore.RecordSignIn"/> would refuse the user's sign-in through
+    /// their provider with these settings: the user is bound to a different authority, or to a
+    /// subject that Microsoft gave them for a different client ID (it gives a user another subject
+    /// for each client ID; Google does not).
     /// </summary>
-    private static bool IsBoundElsewhere(AdminUser user, string? authority) =>
-        AdminUserStore.NormalizeAuthority(user.Authority) is { } bound &&
-        AdminUserStore.NormalizeAuthority(authority) is { } current &&
-        !string.Equals(bound, current, StringComparison.Ordinal);
+    private static bool IsRefused(AdminUser user, string? authority, string? clientId)
+    {
+        if (AdminUserStore.NormalizeAuthority(user.Authority) is { } bound &&
+            AdminUserStore.NormalizeAuthority(authority) is { } current &&
+            !string.Equals(bound, current, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return string.Equals(user.Provider, PairwiseSubjectScheme, StringComparison.OrdinalIgnoreCase) &&
+               !string.IsNullOrEmpty(user.Subject) &&
+               !string.IsNullOrWhiteSpace(user.ClientId) &&
+               !string.IsNullOrWhiteSpace(clientId) &&
+               !SameClientId(user.ClientId, clientId);
+    }
+
+    private static bool SameClientId(string? a, string? b) =>
+        string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// True when saving <paramref name="authority"/> moves a configured provider to a different
@@ -109,27 +128,36 @@ public class AdminAuthConfiguration
             StringComparison.Ordinal);
 
     /// <summary>
-    /// The users who can sign in through <paramref name="scheme"/> as far as the allow-list and
-    /// their state go, but who are bound to a different authority than <paramref name="authority"/>.
+    /// True when saving <paramref name="clientId"/> changes the subjects that a configured
+    /// provider gives its users. Only Microsoft's subjects depend on the client ID.
     /// </summary>
-    public IReadOnlyList<AdminUser> UsersRefusedByAuthority(IEnumerable<AdminUser> users, string scheme, string authority) =>
+    public bool ChangesSubjects(string scheme, string clientId) =>
+        string.Equals(scheme, PairwiseSubjectScheme, StringComparison.OrdinalIgnoreCase) &&
+        GetProvider(scheme) is { IsConfigured: true } provider &&
+        !SameClientId(provider.ClientId, clientId);
+
+    /// <summary>
+    /// The users who can sign in through <paramref name="scheme"/> as far as the allow-list and
+    /// their state go, but whose binding does not fit the given authority and client ID.
+    /// </summary>
+    public IReadOnlyList<AdminUser> UsersRefusedBy(IEnumerable<AdminUser> users, string scheme, string authority, string clientId) =>
         users.Where(user =>
             user.Enabled &&
             string.Equals(user.Provider, scheme, StringComparison.OrdinalIgnoreCase) &&
-            IsBoundElsewhere(user, authority) &&
+            IsRefused(user, authority, clientId) &&
             AdminEmailAllowList.IsAllowed(user.Email, AllowedEmails)).ToList();
 
     /// <summary>
-    /// True when moving the provider <paramref name="scheme"/> to <paramref name="authority"/>
-    /// would leave no sure way into the console. It is checked like a removal of the provider,
-    /// except that an administrator who is already bound to the new authority (a move back) can
-    /// still sign in.
+    /// True when changing the provider <paramref name="scheme"/> to the given authority and client
+    /// ID would leave no sure way into the console. It is checked like a removal of the provider,
+    /// except that an administrator whose binding fits the new settings (a move back) can still
+    /// sign in.
     ///
     /// An administrator without a bound authority is not a sure way in: nothing shows that the new
-    /// authority works for them. That matters in automatic mode too. Such a record still counts as
+    /// settings work for them. That matters in automatic mode too. Such a record still counts as
     /// reachable after the change, so the token would stay off.
     /// </summary>
-    public bool AuthorityChangeLocksOut(IReadOnlyCollection<AdminUser> users, string scheme, string authority)
+    public bool ProviderChangeLocksOut(IReadOnlyCollection<AdminUser> users, string scheme, string authority, string clientId)
     {
         if (AllowTokenLogin == true)
             return false;
@@ -139,17 +167,17 @@ public class AdminAuthConfiguration
         if (HasReachableInstanceAdmin(users, providerSchemes: otherSchemes))
             return false;
 
-        var admins = users.Where(user =>
+        var stillAdmitted = users.Where(user =>
             user is { Enabled: true, EffectiveRole: UserRole.InstanceAdmin } &&
             string.Equals(user.Provider, scheme, StringComparison.OrdinalIgnoreCase) &&
-            AdminEmailAllowList.IsAllowed(user.Email, AllowedEmails)).ToList();
-        var unbound = admins.Where(user => AdminUserStore.NormalizeAuthority(user.Authority) is null).ToList();
-        if (admins.Except(unbound).Any(user => !IsBoundElsewhere(user, authority)))
+            AdminEmailAllowList.IsAllowed(user.Email, AllowedEmails) &&
+            !IsRefused(user, authority, clientId)).ToList();
+        if (stillAdmitted.Any(user => AdminUserStore.NormalizeAuthority(user.Authority) is not null))
             return false;
 
         // Set to off: nobody is left. Automatic: the token comes back, unless a record without an
         // authority keeps it off.
-        return AllowTokenLogin == false || unbound.Count > 0;
+        return AllowTokenLogin == false || stillAdmitted.Count > 0;
     }
 
     /// <summary>

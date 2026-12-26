@@ -98,13 +98,14 @@ public sealed class AdminUserStore : IAdminUserStore
         }
     }
 
-    public AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null)
+    public AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null, string? clientId = null)
     {
         var normalized = AdminEmailAllowList.Normalize(email)
             ?? throw new ArgumentException("An email address is required.", nameof(email));
 
         var now = DateTimeOffset.UtcNow;
         authority = NormalizeAuthority(authority);
+        clientId = string.IsNullOrWhiteSpace(clientId) ? null : clientId.Trim();
 
         lock (_gate)
         {
@@ -117,6 +118,7 @@ public sealed class AdminUserStore : IAdminUserStore
                     Provider = provider,
                     Subject = subject,
                     Authority = authority,
+                    ClientId = clientId,
                     FirstSeenUtc = now,
                     LastSeenUtc = now
                 });
@@ -159,6 +161,8 @@ public sealed class AdminUserStore : IAdminUserStore
                 Provider = provider,
                 Subject = existing.Subject ?? subject,
                 Authority = existing.Authority ?? authority,
+                // The subject matched, so it is valid for the client ID in use now.
+                ClientId = clientId ?? existing.ClientId,
                 FirstSeenUtc = first ? now : existing.FirstSeenUtc,
                 LastSeenUtc = now
             };

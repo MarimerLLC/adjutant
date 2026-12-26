@@ -38,6 +38,14 @@ public sealed record AdminUser
     /// </summary>
     public string? Authority { get; init; }
 
+    /// <summary>
+    /// The client ID of the provider at the last sign-in. Microsoft gives a user a different
+    /// subject for each client ID, so after a change of the client ID the bound
+    /// <see cref="Subject"/> no longer matches. This value shows that; it is not itself checked at
+    /// sign-in. Null in records from before it was kept, until the next sign-in.
+    /// </summary>
+    public string? ClientId { get; init; }
+
     /// <summary>The console role. Records from before roles existed read as <see cref="UserRole.Member"/>
     /// until the one-time upgrade (<see cref="IAdminUserStore.MigrateRoles"/>) runs.</summary>
     public UserRole Role { get; init; } = UserRole.Member;
