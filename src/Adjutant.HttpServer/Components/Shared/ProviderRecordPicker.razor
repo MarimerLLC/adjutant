@@ -1,4 +1,5 @@
 @using Adjutant.Core.Models
+@using Adjutant.Core.Providers
 @using Adjutant.HttpServer.BlazorAdmin
 
 @*
@@ -54,6 +55,11 @@
                 @if (selected.AllowedHosts.Count > 0)
                 {
                     <span>Hosts you can use: <code>@string.Join(", ", selected.AllowedHosts)</code>.</span>
+                }
+                @* The owner accepts these values with the choice, so show them. *@
+                @foreach (var (key, value) in EffectiveProviderConfig.RecordSettings(selected))
+                {
+                    <div class="text-break">@key: <code>@value</code></div>
                 }
             </div>
         }

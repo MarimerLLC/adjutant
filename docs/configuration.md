@@ -520,6 +520,32 @@ organization, or its secret cannot be decrypted, every account that uses it is i
 server loads the account without provider settings. `list_accounts` reports its `status` as
 `providerUnavailable`, and the console shows the reason on the account card.
 
+**Owner confirmation.** An account with an `Owner` is also inactive (`providerChanged`) when the
+record's settings are not the ones that its owner confirmed (see
+[Security](security.md#owner-confirmation)). The server keeps the confirmation on the account:
+
+```json
+"ConfirmedProvider": {
+  "Fingerprint": "v1:8fiF8RrAKxZ5MmfIspKXSIqWj1tkudu_P57fcObZYHo",
+  "Settings": { "imapHost": "imap.example.com", "smtpHost": "smtp.example.com" },
+  "ConfirmedUtc": "2026-12-26T10:00:00.0000000+00:00"
+}
+```
+
+- `Fingerprint` is a hash of the record's `Id`, `Type` and `OrganizationId` and of the settings in
+  the table above. A change to `DisplayName`, `Enabled`, `ClientSecret`, `AllowedHosts` or a key that
+  the server ignores does not change it. Neither does the case of a host, tenant ID or client ID.
+- `Settings` is a copy for the review page. It never holds a secret.
+- Only the server writes `ConfirmedProvider`. When you add an owned account with a `ProviderId` to
+  the file yourself, leave it out: the owner then confirms the record in the console.
+- The first start of an HTTP server with this check confirms the current records for the owned
+  accounts that use one, and sets `Adjutant:ProviderLinksConfirmed` to `true`. It never runs again. A
+  file that this version creates gets the marker at once.
+- When the file is read-only, the server cannot store confirmations, so owned accounts that use a
+  record are inactive, and the server logs a warning. Make the file writable and restart.
+- An older version ignores both values, and drops the `ConfirmedProvider` of an account that it
+  saves. After you upgrade again, the owner of such an account confirms once more.
+
 **One-time upgrade.** The first start of an HTTP server with provider records moves existing
 OAuth accounts to records:
 
@@ -543,10 +569,13 @@ they are.
 **Admin REST API.** `GET /admin/providers` lists the records, with `hasClientSecret` in place of
 the secret. It returns `403` to anyone who is not an instance administrator. `POST
 /admin/accounts` and `PUT /admin/accounts/{id}` accept `ProviderId`. On `PUT`, a missing or `null`
-`ProviderId` keeps the current link, and an empty string removes it.
+`ProviderId` keeps the current link, and an empty string removes it. `GET /admin/accounts` shows
+`providerChanged` as the `status` of an account that waits for its owner. There is no endpoint to
+confirm: the REST API signs in with the admin token, which owns no account.
 
 **CLI.** The CLI reads `Adjutant:Providers` and merges records as the server does. `list-accounts`
-has a **Provider Record** column, and shows an account with an unusable record as inactive.
+has a **Provider Record** column, and shows an account with an unusable or unconfirmed record as
+inactive. The CLI never confirms a record.
 `test-account` and `reauth` follow the record, and stop with an error when the record cannot be
 used. `remove-account` still removes such an account, and offers to clear the token caches that
 exist on the machine. When an `add-*-account` command replaces an

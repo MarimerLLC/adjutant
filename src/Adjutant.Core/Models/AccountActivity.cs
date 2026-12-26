@@ -14,13 +14,17 @@ public enum AccountInactiveReason
     /// <summary>The provider record is missing, disabled or does not fit (<see cref="AccountInfo.ProviderUnavailable"/>).</summary>
     ProviderUnavailable,
 
+    /// <summary>The provider record changed and the owner has not confirmed it (<see cref="AccountInfo.ProviderUnconfirmed"/>).</summary>
+    ProviderChanged,
+
     /// <summary>An administrator disabled the owner (<see cref="AccountInfo.OwnerDisabled"/>).</summary>
     OwnerDisabled
 }
 
 /// <summary>
 /// The one rule that decides whether an account can be used by MCP tools: it is enabled, not
-/// disabled by an administrator, its provider record is usable, and its owner is enabled.
+/// disabled by an administrator, its provider record is usable and confirmed by the owner, and
+/// its owner is enabled.
 /// The registry, the tools and the console all use it.
 /// </summary>
 public static class AccountActivity
@@ -39,6 +43,7 @@ public static class AccountActivity
     public static AccountInactiveReason Check(AccountInfo account, bool ownerDisabled) =>
         account.AdminDisabled ? AccountInactiveReason.AdminDisabled
         : ownerDisabled ? AccountInactiveReason.OwnerDisabled
+        : account.ProviderUnconfirmed ? AccountInactiveReason.ProviderChanged
         : account.ProviderUnavailable ? AccountInactiveReason.ProviderUnavailable
         : !account.Enabled ? AccountInactiveReason.Disabled
         : AccountInactiveReason.Active;
@@ -52,6 +57,7 @@ public static class AccountActivity
         AccountInactiveReason.Disabled => "disabled",
         AccountInactiveReason.AdminDisabled => "disabledByAdministrator",
         AccountInactiveReason.ProviderUnavailable => "providerUnavailable",
+        AccountInactiveReason.ProviderChanged => "providerChanged",
         AccountInactiveReason.OwnerDisabled => "ownerDisabled",
         _ => "inactive"
     };

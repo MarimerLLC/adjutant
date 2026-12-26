@@ -3,6 +3,7 @@
 @attribute [Authorize]
 @using Adjutant.Auth
 @using Adjutant.Core.Models
+@using Adjutant.Core.Providers
 @using Adjutant.Core.Security
 @using Adjutant.Core.Services
 @using Adjutant.HttpServer.BlazorAdmin
@@ -44,6 +45,16 @@ else if (_model is not null)
             <i class="bi bi-slash-circle me-1"></i>
             An instance administrator disabled this account. MCP tools cannot use it, and only an
             instance administrator can enable it again (on <strong>All accounts</strong>).
+        </div>
+    }
+
+    @if (_needsProviderReview)
+    {
+        <div class="alert alert-warning">
+            <i class="bi bi-shield-exclamation me-1"></i>
+            An administrator changed the settings of this account's provider, so the account is paused.
+            <a href="/admin/ui/accounts/@_model.Id/provider-review" class="alert-link">Review and confirm the change</a>,
+            or choose another provider here. Saving other changes does not confirm it.
         </div>
     }
 
@@ -434,6 +445,7 @@ else if (_model is not null)
     private List<ProviderDefinition> _records = [];
     private string? _storedProviderId;
     private bool _adminDisabled;
+    private bool _needsProviderReview;
 
     /// <summary>True for a member: provider records only, and no local JSON files.</summary>
     private bool _isMember = true;
@@ -511,6 +523,7 @@ else if (_model is not null)
             if (_model is not null && account.ProviderId is not null)
                 _model.SelectedProvider = _records.FirstOrDefault(r =>
                     string.Equals(r.Id, account.ProviderId, StringComparison.OrdinalIgnoreCase));
+            _needsProviderReview = _model?.SelectedProvider is { } linked && !ProviderFingerprint.IsConfirmed(account, linked);
         }
         catch
         {
@@ -551,7 +564,12 @@ else if (_model is not null)
                 return;
             }
 
-            await ConfigService.UpdateAccountAsync(accountInfo);
+            // Choosing another record confirms the settings that the form shows for it.
+            await ConfigService.UpdateAccountAsync(accountInfo,
+                _model.SelectedProvider is { } record ? ProviderFingerprint.Compute(record) : null);
+            if (!keepsRecord)
+                _needsProviderReview = false;
+            _storedProviderId = accountInfo.ProviderId;
             _success = true;
         }
         catch (InvalidOperationException ex)

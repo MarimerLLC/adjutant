@@ -111,6 +111,7 @@ public class LegacyScopeAndUserStateTests
 
         Assert.AreEqual(AccountInactiveReason.Disabled, AccountActivity.Check(TestData.CreateAccount(enabled: false)));
         Assert.AreEqual(AccountInactiveReason.ProviderUnavailable, AccountActivity.Check(active.WithRuntimeState(providerUnavailable: true)));
+        Assert.AreEqual(AccountInactiveReason.ProviderChanged, AccountActivity.Check(active.WithRuntimeState(providerUnconfirmed: true)));
         Assert.AreEqual(AccountInactiveReason.OwnerDisabled, AccountActivity.Check(active.WithRuntimeState(ownerDisabled: true)));
 
         var adminDisabled = new AccountInfo
@@ -132,12 +133,13 @@ public class LegacyScopeAndUserStateTests
         {
             ToolGuard.DescribeInactiveAccount(TestData.CreateAccount(id: "a", enabled: false)),
             ToolGuard.DescribeInactiveAccount(active.WithRuntimeState(providerUnavailable: true)),
+            ToolGuard.DescribeInactiveAccount(active.WithRuntimeState(providerUnconfirmed: true)),
             ToolGuard.DescribeInactiveAccount(active.WithRuntimeState(ownerDisabled: true)),
             ToolGuard.DescribeInactiveAccount(new AccountInfo { Id = "a", DisplayName = "A", Provider = "microsoft365", AdminDisabled = true })
         };
 
         Assert.IsNull(ToolGuard.DescribeInactiveAccount(active));
-        Assert.AreEqual(4, messages.Distinct().Count());
+        Assert.AreEqual(5, messages.Distinct().Count());
         Assert.IsTrue(messages.All(m => m is not null && m.Contains("'a'")));
     }
 

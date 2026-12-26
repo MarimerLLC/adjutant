@@ -119,6 +119,9 @@ else
                             case AccountInactiveReason.ProviderUnavailable:
                                 <span class="badge text-bg-warning" title="The provider record is missing, disabled or does not fit the account">provider unavailable</span>
                                 break;
+                            case AccountInactiveReason.ProviderChanged:
+                                <span class="badge text-bg-warning" title="The provider record changed. The account is paused until its owner confirms the change.">waiting for the owner</span>
+                                break;
                             case AccountInactiveReason.Disabled:
                                 <span class="badge text-bg-secondary">disabled</span>
                                 break;

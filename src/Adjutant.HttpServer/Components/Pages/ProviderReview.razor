@@ -1,0 +1,212 @@
+@page "/admin/ui/accounts/{AccountId}/provider-review"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Adjutant.Auth
+@using Adjutant.Core.Models
+@using Adjutant.Core.Providers
+@using Adjutant.HttpServer.BlazorAdmin
+@inject IAccountConfigurationService ConfigService
+@inject IProviderConfigurationService ProviderService
+@inject NavigationManager Navigation
+@inject ConsoleAccess Access
+@inject ConsoleAudit Audit
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Review provider change - Adjutant</PageTitle>
+
+<h1 class="mb-4"><i class="bi bi-shield-exclamation me-2"></i>Review provider change</h1>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-1"></i> @_error</div>
+}
+
+@if (_loading)
+{
+    <p class="text-muted">Loading…</p>
+}
+else if (_account is not null && _record is not null)
+{
+    @if (_confirmed)
+    {
+        <div class="alert alert-success">
+            <i class="bi bi-check-circle me-1"></i>
+            You confirmed the settings of this provider. There is nothing to review.
+        </div>
+    }
+    else
+    {
+        <p>
+            An administrator changed the settings of <strong>@_record.DisplayName</strong> (<code>@_record.Id</code>),
+            the provider of your account <strong>@_account.DisplayName</strong> (<code>@_account.Id</code>).
+            The account is paused, and Adjutant sends nothing to the provider until you confirm.
+        </p>
+
+        @if (_changes.Count > 0)
+        {
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Setting</th>
+                        <th>@(_account.ConfirmedProvider is null ? "Confirmed before" : "You confirmed")</th>
+                        <th>Now</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var change in _changes)
+                    {
+                        <tr>
+                            <td><code>@change.Key</code></td>
+                            <td class="text-break">@Value(change.Key, change.Confirmed)</td>
+                            <td class="text-break">@Value(change.Key, change.Current)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <p class="text-muted">No single setting differs, but the record as a whole is not the one that you confirmed.</p>
+        }
+
+        <div class="alert alert-warning">
+            <i class="bi bi-exclamation-triangle me-1"></i>
+            @if (ProviderTypes.IsCredentialOnly(_record.Type))
+            {
+                <span>After you confirm, Adjutant sends your user name and password to the server in the <strong>Now</strong> column.</span>
+            }
+            else
+            {
+                <span>After you confirm, you may have to sign in again. You then give access to the app in the <strong>Now</strong> column.</span>
+            }
+            If you do not know why the settings changed, ask your administrator first.
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-primary" @onclick="ConfirmAsync" disabled="@_busy">
+                <i class="bi bi-check-circle me-1"></i>Confirm the new settings
+            </button>
+            <a class="btn btn-outline-secondary" href="/admin/ui/accounts/@_account.Id/edit">Choose another provider</a>
+            <a class="btn btn-outline-danger" href="/admin/ui/accounts/@_account.Id/delete">Delete the account</a>
+        </div>
+    }
+}
+
+<div class="mt-4">
+    <a href="/admin/ui" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-arrow-left me-1"></i>Back to My accounts
+    </a>
+</div>
+
+@code {
+    [Parameter]
+    public string? AccountId { get; set; }
+
+    private AccountInfo? _account;
+    private ProviderDefinition? _record;
+    private IReadOnlyList<ProviderSettingChange> _changes = [];
+    private string? _fingerprint;
+    private bool _confirmed;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Failed to load the account: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _account = null;
+        _record = null;
+        // Only the owner confirms. Another user's account looks the same as an unknown ID, also
+        // to an administrator.
+        var lookup = await Access.FindAccountAsync(await Access.ResolveAsync(AuthState), AccountId, ConsoleAccountAction.Edit);
+        if (!lookup.Allowed)
+        {
+            _error = $"Account '{AccountId}' not found.";
+            return;
+        }
+
+        var account = lookup.Account!;
+        var record = account.ProviderId is null ? null : await ProviderService.GetProviderAsync(account.ProviderId);
+        if (EffectiveProviderConfig.CheckLink(account, record) is not (ProviderLinkStatus.Ok or ProviderLinkStatus.Disabled))
+        {
+            _error = $"Account '{account.Id}' has no usable provider record to review.";
+            return;
+        }
+
+        _account = account;
+        _record = record;
+        _confirmed = ProviderFingerprint.IsConfirmed(account, record!);
+        _fingerprint = ProviderFingerprint.Compute(record!);
+        _changes = ProviderFingerprint.Changes(account.ConfirmedProvider?.Settings, EffectiveProviderConfig.RecordSettings(record!));
+    }
+
+    private async Task ConfirmAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            // Check the live session again, and confirm exactly the settings that this page shows:
+            // the service refuses when the record changed after the page loaded.
+            var actor = await Access.ResolveAsync(AuthState);
+            var lookup = await Access.FindAccountAsync(actor, AccountId, ConsoleAccountAction.Edit);
+            if (!lookup.Allowed)
+            {
+                _error = $"Account '{AccountId}' not found.";
+                return;
+            }
+
+            await ConfigService.ConfirmProviderAsync(lookup.Account!.Id, _fingerprint!);
+            Audit.ProviderConfirmed(actor!, lookup.Account.Id, _record!.Id, _fingerprint!);
+            Navigation.NavigateTo("/admin/ui");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Unexpected error: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // The host is what the owner must check, so it stands out next to the full value.
+    private RenderFragment Value(string key, string? value) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            <span class="text-muted">not set</span>
+        }
+        else if (EffectiveProviderConfig.IsHostKey(_record!.Type, key) && EffectiveProviderConfig.ExtractHost(value) is { } host)
+        {
+            <strong>@host</strong>
+            @if (!string.Equals(host, value.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                <div class="small text-muted">@value</div>
+            }
+        }
+        else
+        {
+            <span>@value</span>
+        }
+    };
+}

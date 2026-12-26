@@ -3,6 +3,7 @@
 @attribute [Authorize]
 @using Adjutant.Auth
 @using Adjutant.Core.Models
+@using Adjutant.Core.Providers
 @using Adjutant.Core.Security
 @using Adjutant.Core.Services
 @using Adjutant.HttpServer.BlazorAdmin
@@ -556,7 +557,9 @@ else
                 return;
             }
 
-            await ConfigService.AddAccountAsync(accountInfo);
+            // The owner confirms the record's settings that the form shows.
+            await ConfigService.AddAccountAsync(accountInfo,
+                _model.SelectedProvider is { } record ? ProviderFingerprint.Compute(record) : null);
             _success = true;
         }
         catch (InvalidOperationException ex)

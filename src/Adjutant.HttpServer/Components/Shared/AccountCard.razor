@@ -34,7 +34,7 @@
                 }
                 else if (ProviderIssue is not null)
                 {
-                    <span class="badge bg-danger status-badge" title="The account is inactive until its provider record is fixed">
+                    <span class="badge bg-danger status-badge" title="@(NeedsProviderReview ? "An administrator changed the provider's settings. The account is paused until you confirm the change." : "The account is inactive until its provider record is fixed")">
                         <i class="bi bi-exclamation-octagon me-1"></i>@ProviderIssue
                     </span>
                 }
@@ -94,8 +94,14 @@
         </div>
         <div class="mt-3 d-flex flex-wrap align-items-center gap-2">
             <span class="badge bg-info text-dark">@Account.Provider</span>
+            @if (NeedsProviderReview)
+            {
+                <a href="/admin/ui/accounts/@Account.Id/provider-review" class="btn btn-sm btn-warning">
+                    <i class="bi bi-shield-exclamation me-1"></i>Review change
+                </a>
+            }
             <div class="btn-group btn-group-sm">
-                @if (Account.Enabled && AuthRequired && HasInteractiveAuth)
+                @if (Account.Enabled && AuthRequired && HasInteractiveAuth && !NeedsProviderReview)
                 {
                     <a href="/admin/ui/auth/@Account.Id" class="btn btn-outline-primary" title="Authenticate">
                         <i class="bi bi-key"></i>
@@ -168,6 +174,10 @@
     /// <summary>Why the account's provider record makes it inactive, or null when it is fine.</summary>
     [Parameter]
     public string? ProviderIssue { get; set; }
+
+    /// <summary>True when the owner must confirm a changed provider record. The card then offers no sign-in.</summary>
+    [Parameter]
+    public bool NeedsProviderReview { get; set; }
 
     [Parameter]
     public EventCallback<string> OnLogout { get; set; }

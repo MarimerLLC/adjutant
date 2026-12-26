@@ -27,14 +27,17 @@ public enum ProviderLinkStatus
     HostNotAllowed,
 
     /// <summary>The record's client secret cannot be decrypted (for example, the key ring changed).</summary>
-    SecretUnreadable
+    SecretUnreadable,
+
+    /// <summary>The record changed, and the account's owner has not confirmed the change (see <see cref="ProviderFingerprint"/>).</summary>
+    Unconfirmed
 }
 
 /// <summary>The result of <see cref="EffectiveProviderConfig.Resolve"/>.</summary>
 /// <param name="Account">
 /// The account to load. When <see cref="IsUsable"/> is false, it is a disabled copy with an
 /// empty <see cref="AccountInfo.ProviderConfig"/> and <see cref="AccountInfo.ProviderUnavailable"/>
-/// set, so no tool can use it and it holds no secret.
+/// (or <see cref="AccountInfo.ProviderUnconfirmed"/>) set, so no tool can use it and it holds no secret.
 /// </param>
 /// <param name="Status">Why the account can or cannot be used.</param>
 public sealed record EffectiveAccount(AccountInfo Account, ProviderLinkStatus Status)
@@ -114,6 +117,8 @@ public static class EffectiveProviderConfig
         var status = CheckLink(account, provider);
         if (status != ProviderLinkStatus.Ok)
             return Inactive(account, status);
+        if (!ProviderFingerprint.IsConfirmed(account, provider!))
+            return Inactive(account, ProviderLinkStatus.Unconfirmed);
 
         var merged = Merge(account.ProviderConfig, provider!, out var rejectedKeys);
         if (rejectedKeys.Count > 0)
@@ -339,7 +344,9 @@ public static class EffectiveProviderConfig
     // Enabled stays false as well, so code that reads only Enabled still refuses the account.
     private static EffectiveAccount Inactive(AccountInfo account, ProviderLinkStatus status) =>
         new(account.WithProviderConfig(new Dictionary<string, string>(KeyComparer), enabled: false)
-            .WithRuntimeState(providerUnavailable: true), status);
+            .WithRuntimeState(
+                providerUnavailable: status != ProviderLinkStatus.Unconfirmed,
+                providerUnconfirmed: status == ProviderLinkStatus.Unconfirmed), status);
 
     private static bool IsIn(Dictionary<string, HashSet<string>> table, string type, string key) =>
         table.TryGetValue(type, out var keys) && keys.Contains(key);

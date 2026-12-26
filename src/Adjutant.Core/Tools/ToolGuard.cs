@@ -92,6 +92,9 @@ internal static class ToolGuard
             $"Account '{account.Id}' cannot be used because its provider is unavailable (the provider record " +
             "is missing, disabled or does not fit the account). Ask an administrator to fix the provider on " +
             "the Providers page of the admin console.",
+        AccountInactiveReason.ProviderChanged =>
+            $"Account '{account.Id}' is paused because an administrator changed the settings of its provider. " +
+            "Its owner must review and confirm the change on the My accounts page of the admin console.",
         _ => DescribeDisabledAccount(account.Id)
     };
 

@@ -190,6 +190,13 @@ public static class ConfigurationPaths
     /// </summary>
     public const string ProviderRecordsMigratedKey = "ProviderRecordsMigrated";
 
+    /// <summary>
+    /// The key under <c>Adjutant</c> that records that the one-time upgrade to confirmed provider
+    /// records ran: it trusts the records as they were at that moment. Later, only an account's
+    /// owner confirms a record.
+    /// </summary>
+    public const string ProviderLinksConfirmedKey = "ProviderLinksConfirmed";
+
     public static bool EnsureConfigFileExists()
     {
         EnsureDataDirectoryExists();
@@ -201,6 +208,7 @@ public static class ConfigurationPaths
                 {
                   "Adjutant": {
                     "ProviderRecordsMigrated": true,
+                    "ProviderLinksConfirmed": true,
                     "Accounts": []
                   }
                 }

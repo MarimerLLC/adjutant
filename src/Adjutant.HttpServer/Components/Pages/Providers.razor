@@ -3,6 +3,7 @@
 @attribute [Authorize(Policy = ConsolePolicies.InstanceAdmin)]
 @using Adjutant.Auth
 @using Adjutant.Core.Models
+@using Adjutant.Core.Providers
 @using Adjutant.HttpServer.BlazorAdmin
 @inject IProviderConfigurationService ProviderService
 @inject IAccountConfigurationService ConfigService
@@ -77,7 +78,15 @@ else
                             <span class="badge bg-secondary">Disabled</span>
                         }
                     </td>
-                    <td>@row.AccountIds.Count</td>
+                    <td>
+                        @row.AccountIds.Count
+                        @if (row.Unconfirmed > 0)
+                        {
+                            <span class="badge text-bg-warning ms-1" title="The settings changed. These accounts are paused until their owners confirm.">
+                                @row.Unconfirmed waiting for the owner
+                            </span>
+                        }
+                    </td>
                     <td class="text-end">
                         <div class="btn-group btn-group-sm">
                             <a href="/admin/ui/providers/@row.Provider.Id/edit" class="btn btn-outline-secondary" title="Edit">
@@ -127,10 +136,11 @@ else
             var providers = await ProviderService.GetAllProvidersAsync();
             var accounts = await ConfigService.GetAllAccountsFromConfigAsync();
             _rows = providers
-                .Select(p => new Row(p, accounts
-                    .Where(a => string.Equals(a.ProviderId, p.Id, StringComparison.OrdinalIgnoreCase))
-                    .Select(a => a.Id)
-                    .ToList()))
+                .Select(p =>
+                {
+                    var linked = accounts.Where(a => string.Equals(a.ProviderId, p.Id, StringComparison.OrdinalIgnoreCase)).ToList();
+                    return new Row(p, linked.Select(a => a.Id).ToList(), linked.Count(a => !ProviderFingerprint.IsConfirmed(a, p)));
+                })
                 .ToList();
         }
         catch (Exception ex)
@@ -201,5 +211,5 @@ else
         return null;
     }
 
-    private sealed record Row(ProviderDefinition Provider, List<string> AccountIds);
+    private sealed record Row(ProviderDefinition Provider, List<string> AccountIds, int Unconfirmed);
 }

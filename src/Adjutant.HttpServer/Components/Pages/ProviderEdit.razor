@@ -4,8 +4,10 @@
 @attribute [Authorize(Policy = ConsolePolicies.InstanceAdmin)]
 @using Adjutant.Auth
 @using Adjutant.Core.Models
+@using Adjutant.Core.Providers
 @using Adjutant.HttpServer.BlazorAdmin
 @inject IProviderConfigurationService ProviderService
+@inject IAccountConfigurationService ConfigService
 @inject NavigationManager Navigation
 @inject ConsoleAccess Access
 @inject ConsoleAudit Audit
@@ -183,6 +185,15 @@ else if (_model is not null)
             <div class="form-text">If you disable the record, every account that uses it stops.</div>
         </div>
 
+        @if (_otherOwnedAccounts > 0 && SettingsChanged)
+        {
+            <div class="alert alert-warning">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                <strong>@_otherOwnedAccounts account(s) of other users will stop</strong> when you save. Each one
+                starts again after its owner reviews and confirms the new settings on <strong>My accounts</strong>.
+            </div>
+        }
+
         <div class="d-flex gap-2">
             <button type="submit" class="btn btn-primary" disabled="@_submitting">
                 <i class="bi bi-check-circle me-1"></i>@(IsNew ? "Create provider" : "Save changes")
@@ -200,6 +211,12 @@ else if (_model is not null)
     private string? _loadError;
     private string? _error;
     private bool _submitting;
+    private string? _storedFingerprint;
+    private int _otherOwnedAccounts;
+
+    /// <summary>True when the form has settings that the owners of linked accounts must confirm.</summary>
+    private bool SettingsChanged =>
+        _storedFingerprint is not null && _storedFingerprint != ProviderFingerprint.Compute(_model!.ToDefinition());
 
     private bool IsNew => string.IsNullOrEmpty(ProviderId);
 
@@ -217,7 +234,14 @@ else if (_model is not null)
             if (provider is null)
                 _loadError = $"Provider record '{ProviderId}' not found.";
             else
+            {
                 _model = ProviderFormModel.FromDefinition(provider);
+                _storedFingerprint = ProviderFingerprint.Compute(provider);
+                var actor = await Access.ResolveAsync(AuthState);
+                _otherOwnedAccounts = (await ConfigService.GetAllAccountsFromConfigAsync()).Count(a =>
+                    a.Owner is not null && actor?.Owns(a) != true &&
+                    string.Equals(a.ProviderId, provider.Id, StringComparison.OrdinalIgnoreCase));
+            }
         }
         catch (Exception ex)
         {
@@ -252,10 +276,16 @@ else if (_model is not null)
             }
 
             if (IsNew)
+            {
                 await ProviderService.AddProviderAsync(definition);
+                Audit.ProviderChanged(actor!, definition.Id, "added");
+            }
             else
-                await ProviderService.UpdateProviderAsync(definition);
-            Audit.ProviderChanged(actor!, definition.Id, IsNew ? "added" : "updated");
+            {
+                // The administrator sees the settings on this form, so their own accounts go on.
+                var result = await ProviderService.UpdateProviderAsync(definition, confirmForOwner: actor!.Email);
+                Audit.ProviderUpdated(actor, definition.Id, result);
+            }
 
             Navigation.NavigateTo("/admin/ui/providers");
         }
