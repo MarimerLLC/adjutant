@@ -27,7 +27,8 @@ public interface IAdminUserStore
     /// <see cref="AdminSignInResult.AuthorityMismatch"/> result means the sign-in must be refused.
     /// </summary>
     /// <param name="authority">The OIDC authority of the provider now. Null when it is not known.</param>
-    AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null);
+    /// <param name="clientId">The client ID of the provider now. Null when it is not known.</param>
+    AdminSignInResult RecordSignIn(string email, string provider, string? subject, string? authority = null, string? clientId = null);
 
     /// <summary>
     /// Forgets a user, unbinding their subject. Returns false when unknown. The console does not

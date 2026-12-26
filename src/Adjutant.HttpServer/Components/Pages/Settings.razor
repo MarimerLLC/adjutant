@@ -15,6 +15,7 @@
 @inject ConsoleAudit Audit
 @inject AuthenticationStateProvider AuthState
 @inject ConsoleChangeGate ChangeGate
+@inject ConsoleSignInProviders SignInProviders
 
 <h1 class="mb-4"><i class="bi bi-gear me-2"></i>Console Settings</h1>
 
@@ -97,6 +98,21 @@
             </div>
         </div>
 
+        @if (_usersToRefuse > 0)
+        {
+            <div class="alert alert-warning">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                <strong>Not saved yet.</strong>
+                @_usersToRefuse @(_usersToRefuse == 1 ? "user" : "users") signed in through this provider
+                will be refused until the <code>@_valuesToClear</code> of their records is cleared in
+                <code>admin-users.json</code> on the host.
+                <div class="mt-2">
+                    <button class="btn btn-warning btn-sm" @onclick="ConfirmProviderAsync" disabled="@_busy">Save anyway</button>
+                    <button class="btn btn-outline-secondary btn-sm ms-2" @onclick="ClearConfirmation" disabled="@_busy">Cancel</button>
+                </div>
+            </div>
+        }
+
         <button class="btn btn-primary" @onclick="SaveProviderAsync" disabled="@_busy">
             <i class="bi bi-save me-1"></i>Save provider
         </button>
@@ -151,6 +167,12 @@
     private string _clientSecret = "";
     private bool _hasStoredSecret;
 
+    // Set while a changed authority or client ID waits for a confirmation: how many users it
+    // refuses, what lets them in again, and the settings that the warning is about.
+    private int _usersToRefuse;
+    private string _valuesToClear = "";
+    private ProviderBinding? _toConfirm;
+
     private string? _message;
     private string? _error;
     private bool _busy;
@@ -182,6 +204,7 @@
     private void SelectScheme(string scheme)
     {
         _scheme = scheme;
+        ClearConfirmation();
         var provider = AdminAuth.CurrentValue.GetProvider(scheme);
 
         _authority = provider?.Authority ?? DefaultAuthority(scheme);
@@ -190,8 +213,22 @@
         _hasStoredSecret = !string.IsNullOrWhiteSpace(provider?.ClientSecret);
     }
 
-    private async Task SaveProviderAsync()
+    private void ClearConfirmation()
     {
+        _usersToRefuse = 0;
+        _toConfirm = null;
+    }
+
+    private Task SaveProviderAsync() => SaveProviderAsync(confirmed: null);
+
+    // Confirms only the settings that the warning was about: when a field changed since, the save
+    // warns again.
+    private Task ConfirmProviderAsync() => SaveProviderAsync(_toConfirm);
+
+    private async Task SaveProviderAsync(ProviderBinding? confirmed)
+    {
+        ClearConfirmation();
+
         if (string.IsNullOrWhiteSpace(_authority) || string.IsNullOrWhiteSpace(_clientId))
         {
             _error = "Authority and Client ID are both required.";
@@ -210,8 +247,15 @@
                 ? null
                 : PasswordProtector.Protect(_clientSecret);
 
-            await AdminAuthConfig.SetProviderAsync(_scheme, _authority, _clientId, secret);
-            Audit.SettingChanged(_actor!, "sign-in provider " + _scheme, "saved");
+            var result = await SignInProviders.SaveAsync(_actor, _scheme, _authority, _clientId, secret, confirmed);
+            if (!result.Saved)
+            {
+                _error = result.Error;
+                _usersToRefuse = result.UsersToRefuse;
+                _valuesToClear = result.ValuesToClear;
+                _toConfirm = new ProviderBinding(_authority, _clientId);
+                return;
+            }
 
             _clientSecret = "";
             _hasStoredSecret = true;

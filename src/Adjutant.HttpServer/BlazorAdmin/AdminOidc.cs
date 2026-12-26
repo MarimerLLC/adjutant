@@ -354,7 +354,7 @@ public sealed class AdminSignInProcessor
             }
 
             var token = _pending.Add(normalizedEmail, scheme, subject, LocalReturnUrl.Sanitize(context.ReturnUri),
-                config.GetProvider(scheme)?.Authority);
+                config.GetProvider(scheme)?.Authority, config.GetProvider(scheme)?.ClientId);
             _logger.LogInformation(
                 "A sign-in verified by {Scheme} is awaiting the claim code.", scheme);
 
@@ -379,8 +379,9 @@ public sealed class AdminSignInProcessor
 
         // An address that an administrator added (it has a record) keeps the role it was given.
         var provisioned = _users.Find(normalizedEmail) is not null;
-        // The authority from the configuration is the one that the handler used for this sign-in.
-        switch (_users.RecordSignIn(normalizedEmail, scheme, subject, config.GetProvider(scheme)?.Authority))
+        // The authority and the client ID from the configuration are the ones that the handler used for this sign-in.
+        var provider = config.GetProvider(scheme);
+        switch (_users.RecordSignIn(normalizedEmail, scheme, subject, provider?.Authority, provider?.ClientId))
         {
             case AdminSignInResult.SubjectMismatch:
                 return Deny(context, "subject");
