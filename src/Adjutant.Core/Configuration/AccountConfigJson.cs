@@ -70,6 +70,7 @@ public static class AccountConfigJson
             DisplayName = ReadString(account, "DisplayName", "displayName") ?? "",
             Provider = ReadString(account, "Provider", "provider") ?? "",
             ProviderId = ReadString(account, "ProviderId", "providerId"),
+            ConfirmedProvider = ReadConfirmedProvider(account),
             Owner = ReadString(account, "Owner", "owner"),
             OrganizationId = ReadString(account, "OrganizationId", "organizationId") ?? AccountInfo.DefaultOrganizationId,
             Enabled = enabled,
@@ -80,6 +81,26 @@ public static class AccountConfigJson
                 ? at
                 : null,
             ProviderConfig = providerConfig
+        };
+    }
+
+    private static ConfirmedProvider? ReadConfirmedProvider(IReadOnlyDictionary<string, JsonElement> account)
+    {
+        if (!(account.TryGetValue("ConfirmedProvider", out var value) || account.TryGetValue("confirmedProvider", out value)) ||
+            value.ValueKind != JsonValueKind.Object)
+            return null;
+
+        var entry = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in value.EnumerateObject())
+            entry.TryAdd(property.Name, property.Value);
+        return new ConfirmedProvider
+        {
+            Fingerprint = ReadString(entry, "Fingerprint") ?? "",
+            Settings = entry.TryGetValue("Settings", out var settings) ? ReadProviderConfig(settings) : [],
+            ConfirmedUtc = DateTimeOffset.TryParse(ReadString(entry, "ConfirmedUtc"),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+                ? at
+                : null
         };
     }
 
@@ -102,6 +123,9 @@ public static class AccountConfigJson
     /// <summary>Both spellings of the provider record link.</summary>
     public static readonly IReadOnlyList<string> ProviderIdProperties = ["ProviderId", "providerId"];
 
+    /// <summary>Both spellings of the owner's confirmation of the provider record. It is kept with the link, and only with it.</summary>
+    public static readonly IReadOnlyList<string> ConfirmedProviderProperties = ["ConfirmedProvider", "confirmedProvider"];
+
     /// <summary>
     /// Why an account that is written again with new settings cannot keep its provider record,
     /// or null when it can. The record's settings win over the account's, so the link stays only
@@ -121,6 +145,7 @@ public static class AccountConfigJson
         if (!ProviderTypes.AreSame(record.Type, replacement.Provider))
             return $"the provider record is for {record.Type} accounts";
 
+        var recordSettings = EffectiveProviderConfig.RecordSettings(record);
         foreach (var (key, value) in replacement.ProviderConfig)
         {
             if (string.IsNullOrWhiteSpace(value))
@@ -134,9 +159,9 @@ public static class AccountConfigJson
             }
 
             // The record's value wins, so a different value in the new entry would be ignored.
-            if (record.Settings.TryGetValue(key, out var recordValue) && !string.IsNullOrWhiteSpace(recordValue))
+            if (recordSettings.TryGetValue(key, out var recordValue))
             {
-                if (!SameSettingValue(key, recordValue, value))
+                if (!ProviderFingerprint.SameValue(key, recordValue, value))
                     return $"'{key}' is different from the provider record's";
                 continue;
             }
@@ -151,18 +176,6 @@ public static class AccountConfigJson
 
         return null;
     }
-
-    // Settings whose values are case-insensitive: IDs (GUIDs or domain names), bare host names
-    // and the DAV preset name. Every other value (URLs with paths, scopes, folder names) is
-    // compared exactly, so a replacement that differs only in case still drops the link.
-    private static readonly HashSet<string> CaseInsensitiveSettings = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "tenantId", "clientId", "imapHost", "smtpHost", "preset"
-    };
-
-    private static bool SameSettingValue(string key, string recordValue, string value) =>
-        string.Equals(recordValue.Trim(), value.Trim(),
-            CaseInsensitiveSettings.Contains(key) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static bool SameSecret(string value, string? stored, Func<string, string>? unprotectSecret)
     {
@@ -263,6 +276,8 @@ public static class AccountConfigJson
             ProviderLinkStatus.TypeMismatch => $"provider record '{id}' is for another provider type",
             ProviderLinkStatus.HostNotAllowed => $"the account sets a host that provider record '{id}' does not allow",
             ProviderLinkStatus.SecretUnreadable => $"the client secret of provider record '{id}' cannot be decrypted",
+            ProviderLinkStatus.Unconfirmed =>
+                $"the settings of provider record '{id}' changed, and the account's owner has not confirmed them",
             _ => null
         };
     }

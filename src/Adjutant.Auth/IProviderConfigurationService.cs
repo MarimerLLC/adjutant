@@ -26,8 +26,13 @@ public interface IProviderConfigurationService
     /// Updates a provider record. The type cannot change. A null
     /// <see cref="ProviderDefinition.ClientSecret"/> keeps the stored secret; an empty string
     /// removes it; any other value replaces it (encrypted). Throws when the record is not found.
+    /// A changed setting makes the owned accounts of the record inactive until their owners confirm it.
     /// </summary>
-    Task UpdateProviderAsync(ProviderDefinition provider, CancellationToken ct = default);
+    /// <param name="confirmForOwner">
+    /// The address of the administrator who saves the record. The same write confirms the record
+    /// for the accounts that this administrator owns. Null (the admin token) confirms nothing.
+    /// </param>
+    Task<ProviderUpdateResult> UpdateProviderAsync(ProviderDefinition provider, string? confirmForOwner = null, CancellationToken ct = default);
 
     /// <summary>
     /// Enables or disables a provider record. Returns false when the stored record already had
@@ -52,7 +57,20 @@ public interface IProviderConfigurationService
     /// the file cannot be written.
     /// </summary>
     Task<ProviderMigrationResult> MigrateInlineProvidersAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// One-time upgrade: confirms the current provider record of every owned account, for accounts
+    /// from before confirmations existed. It trusts each record as it is at that moment. Returns
+    /// the number of accounts confirmed. When the file cannot be written, it logs a warning and the
+    /// accounts stay inactive.
+    /// </summary>
+    Task<int> ConfirmExistingProviderLinksAsync(CancellationToken ct = default);
 }
+
+/// <summary>The outcome of <see cref="IProviderConfigurationService.UpdateProviderAsync"/>.</summary>
+/// <param name="ChangedSettings">The names of the settings that changed, without their values.</param>
+/// <param name="AccountsToConfirm">The number of accounts that this change made inactive until their owners confirm it.</param>
+public sealed record ProviderUpdateResult(IReadOnlyList<string> ChangedSettings, int AccountsToConfirm);
 
 /// <summary>The outcome of <see cref="IProviderConfigurationService.MigrateInlineProvidersAsync"/>.</summary>
 /// <param name="ProvidersCreated">The number of new provider records.</param>

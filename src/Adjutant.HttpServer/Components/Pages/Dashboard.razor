@@ -85,6 +85,7 @@ else
                              AuthDelegateAccountId="@item.AuthDelegateAccountId"
                              FlowStatus="@item.FlowStatus"
                              ProviderIssue="@item.ProviderIssue"
+                             NeedsProviderReview="item.NeedsProviderReview"
                              OnLogout="HandleLogout" />
             </div>
         }
@@ -140,7 +141,8 @@ else
                     HasInteractiveAuth = HasInteractiveAuthFlow(account.Provider),
                     AuthDelegateAccountId = AccountValidation.GetAuthDelegateAccountId(account),
                     FlowStatus = flowStatus.Status != "not_found" ? flowStatus.Status : null,
-                    ProviderIssue = effective.IsUsable ? null : DescribeProviderIssue(effective.Status)
+                    ProviderIssue = effective.IsUsable ? null : DescribeProviderIssue(effective.Status),
+                    NeedsProviderReview = effective.Status == ProviderLinkStatus.Unconfirmed
                 });
             }
 
@@ -245,12 +247,14 @@ else
         ProviderLinkStatus.Disabled => "Provider disabled",
         ProviderLinkStatus.TypeMismatch => "Provider record has another type",
         ProviderLinkStatus.HostNotAllowed => "Host not allowed by provider",
+        ProviderLinkStatus.Unconfirmed => "Provider changed: review",
         _ => "Provider unavailable"
     };
 
     private sealed class AccountViewModel
     {
         public string? ProviderIssue { get; init; }
+        public bool NeedsProviderReview { get; init; }
         public required AccountInfo Account { get; init; }
         public bool IsAuthenticated { get; init; }
         public bool AuthRequired { get; init; } = true;

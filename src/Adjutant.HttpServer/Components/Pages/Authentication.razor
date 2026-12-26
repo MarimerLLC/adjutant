@@ -44,7 +44,16 @@ else
         </div>
     </div>
 
-    @if (!_authRequired)
+    @if (_account.ProviderUnconfirmed)
+    {
+        <div class="alert alert-warning mb-3">
+            <i class="bi bi-shield-exclamation me-1"></i>
+            An administrator changed the settings of this account's provider.
+            <a href="/admin/ui/accounts/@_account.Id/provider-review" class="alert-link">Review and confirm the change</a>
+            before you sign in.
+        </div>
+    }
+    else if (!_authRequired)
     {
         <div class="alert alert-secondary mb-3">
             <i class="bi bi-dash-circle me-1"></i>

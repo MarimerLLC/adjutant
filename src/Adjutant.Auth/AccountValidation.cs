@@ -104,8 +104,7 @@ public static partial class AccountValidation
 
         return provider.ToLowerInvariant() switch
         {
-            "microsoft365" => ValidateRequiredKeys(config, "TenantId", "ClientId"),
-            "outlook.com" => ValidateRequiredKeys(config, "TenantId", "ClientId"),
+            "microsoft365" or "outlook.com" => ValidateMicrosoftConfig(config),
             "google" => ValidateRequiredKeys(config, "ClientId", "ClientSecret"),
             "ics" => ValidateIcsConfig(config),
             "json" => ValidateJsonConfig(config),
@@ -114,6 +113,21 @@ public static partial class AccountValidation
             "dav" or "caldav" or "carddav" => ValidateDavConfig(config),
             _ => (false, $"Unknown provider '{provider}'.")
         };
+    }
+
+    private static (bool, string?) ValidateMicrosoftConfig(Dictionary<string, string> config)
+    {
+        var required = ValidateRequiredKeys(config, "TenantId", "ClientId");
+        return required.Item1 ? ValidateTenantId(config) : required;
+    }
+
+    /// <summary>The tenant ID goes into the sign-in URL, so its form is checked when it is set.</summary>
+    private static (bool, string?) ValidateTenantId(Dictionary<string, string> config)
+    {
+        var tenantId = GetConfigValueCaseInsensitive(config, "tenantId");
+        return string.IsNullOrWhiteSpace(tenantId) || MicrosoftTenantId.IsValid(tenantId)
+            ? (true, null)
+            : (false, MicrosoftTenantId.Rule);
     }
 
     private static (bool, string?) ValidateExchangeConfig(Dictionary<string, string> config)
@@ -213,7 +227,7 @@ public static partial class AccountValidation
                 return (false, "ProviderConfig is missing required key 'oneDrivePath' for onedrive source.");
         }
 
-        return (true, null);
+        return ValidateTenantId(config);
     }
 
     // ── Provider records ─────────────────────────────────────────────
@@ -296,13 +310,17 @@ public static partial class AccountValidation
         if (!string.IsNullOrEmpty(provider.ClientSecret) && !ProviderTypes.IsOAuth(type))
             return (false, "Only Microsoft and Google provider records have a client secret.");
 
-        foreach (var (key, value) in provider.Settings)
+        if (Setting("tenantId") is { } tenantId && !MicrosoftTenantId.IsValid(tenantId))
+            return (false, MicrosoftTenantId.Rule);
+
+        // Only the settings that take effect: a key that a record of this type cannot set is ignored.
+        foreach (var (key, value) in EffectiveProviderConfig.RecordSettings(provider))
         {
-            if (string.IsNullOrWhiteSpace(value) || !EffectiveProviderConfig.IsHostKey(type, key))
+            if (!EffectiveProviderConfig.IsHostKey(type, key))
                 continue;
             if (EffectiveProviderConfig.ExtractHost(value) is null)
                 return (false, $"Setting '{key}' does not contain a valid host.");
-            if (key.EndsWith("Url", StringComparison.OrdinalIgnoreCase) && !key.Equals("icsUrl", StringComparison.OrdinalIgnoreCase) &&
+            if (key.EndsWith("Url", StringComparison.OrdinalIgnoreCase) &&
                 (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
                 return (false, $"Setting '{key}' must be an HTTPS URL.");
         }

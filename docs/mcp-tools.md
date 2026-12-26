@@ -23,6 +23,7 @@ only adds accounts within the same scope.
 | `disabled` | Its owner turned it off. | The owner, in the console |
 | `disabledByAdministrator` | An instance administrator turned it off. | Only an instance administrator |
 | `providerUnavailable` | Its provider record is missing, disabled or does not fit the account. | An instance administrator, on **Providers**, or the owner, with another record |
+| `providerChanged` | An administrator changed the settings of its provider record. | The owner, with **Review change** on **My accounts** |
 | `ownerDisabled` | An administrator disabled its owner. | An instance administrator, on **Users** |
 
 **Returns**:
@@ -109,6 +110,7 @@ fail:
 - `disabled`: `Account '<id>' is disabled. ...`
 - `disabledByAdministrator`: `Account '<id>' was disabled by an administrator of this server. Only an administrator can enable it again. ...`
 - `providerUnavailable`: `Account '<id>' cannot be used because its provider is unavailable ...`
+- `providerChanged`: `Account '<id>' is paused because an administrator changed the settings of its provider. Its owner must review and confirm the change ...`
 - `ownerDisabled`: `Account '<id>' cannot be used because an administrator disabled its owner.`
 
 An inactive account is also left out of `list_accounts` (unless `includeDisabled` is true), every

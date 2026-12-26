@@ -164,11 +164,13 @@ console use the same rule. An account is active when all of these are true:
   the owner keeps it, so the owner cannot undo it.
 - The account's [provider record](#provider-records), if it names one, exists, is enabled and fits
   the account.
+- The account's owner has confirmed the settings that the record has now (see
+  [Owner confirmation](#owner-confirmation)). An account without an owner needs no confirmation.
 - The account's owner is not disabled on the **Users** page.
 
 `list_accounts(includeDisabled=true)` gives each account a `status`: `active`, `disabled` (by its
-owner), `disabledByAdministrator`, `providerUnavailable` or `ownerDisabled`. A tool call that names
-an inactive account fails with an error for that reason, so the caller can tell the user who can
+owner), `disabledByAdministrator`, `providerUnavailable`, `providerChanged` or `ownerDisabled`. A
+tool call that names an inactive account fails with an error for that reason, so the caller can tell the user who can
 fix it. An account that belongs to another user still gives the same "not found" error as an
 unknown account.
 
@@ -253,14 +255,20 @@ Roles give control-plane rights only. The console offers no role a way to read a
 mail, tokens, sign-in or MCP tools. This keeps honest administrators away from other users' data;
 it does not protect members from a dishonest one. An instance administrator configures the
 sign-in providers, the users and the provider records, which decide which server a member's
-password goes to, so an instance administrator must be someone the members trust with their
-accounts. The console blocks the direct ways to sign in as a member (remove and add the address
-again, or change the provider authority; see [Authority binding](#admin-console-sign-in)). It
-does not block the provider-record route: an instance administrator can point an IMAP, Exchange
-or DAV record at a server that they control and collect the password that a member enters for
-it. Members must trust instance administrators for this reason. Every console page and every `/admin/*` endpoint asks one component
-(`ConsoleAccess`) about the actor. It reads the role and the enabled state from the user store on
-each call, so a change applies at once.
+password goes to. The console blocks the direct ways to use that against a member:
+
+- To sign in as the member (remove and add the address again, or change the provider authority; see
+  [Authority binding](#admin-console-sign-in)).
+- To point the record of an existing account at another server or app registration. The account
+  stops until its owner confirms the change (see [Owner confirmation](#owner-confirmation)).
+
+Members must still look at what they confirm: the server name on the account form and on the review
+page is the server that gets their password. And they must trust everyone with access to the host.
+That person can read and change the data directory, and the console cannot protect against that.
+
+Every console page and every `/admin/*` endpoint asks one component (`ConsoleAccess`) about the
+actor. It reads the role and the enabled state from the user store on each call, so a change applies
+at once.
 
 **Who becomes an instance administrator:**
 
@@ -305,8 +313,9 @@ and the console shows the account as not found.
 **Legacy accounts.** An instance administrator has full access to accounts without an owner.
 **Assign owner** on **All accounts** gives such an account to an enabled user on the allow-list.
 The account must use an enabled provider record, and must not read a local JSON file, because the
-new owner can then edit it. An account that has an owner never gets a new one; use a new account
-ID instead. While legacy accounts exist, **My accounts** shows an instance administrator a banner
+new owner can then edit it. The record counts as confirmed by the new owner as it is at that moment,
+because an administrator controlled the account until then. An account that has an owner never gets a
+new one; use a new account ID instead. While legacy accounts exist, **My accounts** shows an instance administrator a banner
 that lists them.
 
 **Navigation.** The console subtitle is "Console". The menu has **My accounts**, **Add account**
@@ -347,8 +356,9 @@ the first 12 hex digits of the SHA-256 of the normalized address. The admin toke
 `admin-token`. Account IDs and provider record IDs appear as they are. The log records these
 events: a user added, a role changed, a user disabled or enabled, a user removed (with the number
 of keys and approvals revoked), an account disabled or enabled by an administrator, another
-user's account signed out or deleted, an owner assigned, a provider record changed, a console
-setting changed, another user's key revoked, and an app disconnected for all users.
+user's account signed out or deleted, an owner assigned, a provider record changed (with the names of
+the changed settings, never their values, and the number of accounts that wait for their owners), a
+provider record confirmed by an account's owner (with its fingerprint), a console setting changed, another user's key revoked, and an app disconnected for all users.
 
 **Google sign-in for an account.** The Google consent for an account must finish in the same
 browser and console session that started it. The callback refuses a consent that another session
@@ -375,6 +385,31 @@ manages records, on the **Providers** page. See
   opens a private address. A private host must also be on `Adjutant:Network:AllowedPrivateHosts`.
 - **A disabled or missing record stops its accounts.** Every account that names such a record is
   inactive. The registry loads it without provider settings, so it holds no secret.
+
+#### Owner confirmation
+
+An administrator can change a record that other users' accounts already use, for example its IMAP
+host. Without a check, the server would send each user's stored password to the new host at the next
+connection. So the server stores, with each owned account, the record settings that its owner
+confirmed, and stops the account when the record no longer has them.
+
+- **What needs a confirmation.** A change to any setting that a record can supply (see the
+  [table by type](configuration.md#provider-records)): a host, port, URL, DAV preset, client ID,
+  tenant ID or scope. The display name, the enabled state, the client secret and `AllowedHosts` need
+  none: they cannot send the credentials of an account to another place.
+- **When the owner confirms.** Choosing a record on the account form confirms the settings that the
+  form shows. After a later change, **My accounts** shows **Review change**, which lists the old and
+  the new values. The server refuses a confirmation when the record changed again after the page
+  loaded. Saving another edit of the account does not confirm anything.
+- **Until then** the account has the status `providerChanged`. The registry loads it without provider
+  settings, closes its open connections and drops its in-memory tokens. No tool can use it, and nobody
+  can start a sign-in for it. If the administrator changes the record back, the account works again
+  with no confirmation.
+- **Who confirms.** Only the owner. The console shows an administrator that another user's account
+  waits, but gives them no way to confirm it. An administrator who saves a record confirms it for
+  their own accounts at the same time. The admin token owns no accounts, so it confirms nothing.
+- **Upgrade.** The first start of a version with this check confirms the records as they are at that
+  moment, once. See [Configuration](configuration.md#provider-records).
 
 ### Session Handling
 

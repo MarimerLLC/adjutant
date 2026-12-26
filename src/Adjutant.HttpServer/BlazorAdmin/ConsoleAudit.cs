@@ -1,3 +1,4 @@
+using Adjutant.Auth;
 using Adjutant.Core.Security;
 
 namespace Adjutant.HttpServer.BlazorAdmin;
@@ -40,6 +41,17 @@ public sealed class ConsoleAudit(ILogger<ConsoleAudit> logger)
 
     public void ProviderChanged(ConsoleActor actor, string providerId, string change) =>
         logger.LogInformation("Audit: {Actor} {Change} provider record {ProviderId}", actor.AuditId, change, providerId);
+
+    /// <summary>Names the changed settings, never their values.</summary>
+    public void ProviderUpdated(ConsoleActor actor, string providerId, ProviderUpdateResult result) =>
+        logger.LogInformation(
+            "Audit: {Actor} updated provider record {ProviderId}; changed settings: {Settings}; {Accounts} account(s) wait for their owners to confirm",
+            actor.AuditId, providerId,
+            result.ChangedSettings.Count > 0 ? string.Join(", ", result.ChangedSettings) : "none", result.AccountsToConfirm);
+
+    public void ProviderConfirmed(ConsoleActor actor, string accountId, string providerId, string fingerprint) =>
+        logger.LogInformation("Audit: {Actor} confirmed provider record {ProviderId} for account {AccountId} ({Fingerprint})",
+            actor.AuditId, providerId, accountId, fingerprint);
 
     public void SettingChanged(ConsoleActor actor, string setting, string change) =>
         logger.LogInformation("Audit: {Actor} {Change} console setting {Setting}", actor.AuditId, change, setting);

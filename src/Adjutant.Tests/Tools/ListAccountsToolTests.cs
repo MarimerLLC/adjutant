@@ -122,4 +122,19 @@ public class ListAccountsToolTests
 
         registryExpectations.Verify();
     }
+
+    [TestMethod]
+    public async Task ListAccounts_ReportsAnAccountThatWaitsForItsOwner()
+    {
+        var registryExpectations = new IAccountRegistryCreateExpectations();
+        registryExpectations.Setups.GetAllAccountsAsync().ReturnValue(Task.FromResult<IEnumerable<AccountInfo>>(
+            [TestData.CreateAccount(id: "paused", enabled: false).WithRuntimeState(providerUnconfirmed: true)]));
+        var tool = new ListAccountsTool(registryExpectations.Instance(), NullLogger<ListAccountsTool>.Instance);
+
+        using var doc = JsonDocument.Parse(await tool.ListAccounts(includeDisabled: true));
+
+        var account = doc.RootElement.GetProperty("accounts")[0];
+        Assert.IsFalse(account.GetProperty("enabled").GetBoolean());
+        Assert.AreEqual("providerChanged", account.GetProperty("status").GetString());
+    }
 }

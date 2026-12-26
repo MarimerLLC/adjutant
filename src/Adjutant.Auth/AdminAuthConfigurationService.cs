@@ -220,10 +220,14 @@ public sealed class AdminAuthConfigurationService : IAdminAuthConfigurationServi
         else
         {
             // A file that this version creates has no accounts, so there is nothing to move to
-            // provider records: mark the upgrade as done.
+            // provider records and no link to confirm: mark both upgrades as done.
             root = new JsonObject
             {
-                ["Adjutant"] = new JsonObject { [ConfigurationPaths.ProviderRecordsMigratedKey] = true }
+                ["Adjutant"] = new JsonObject
+                {
+                    [ConfigurationPaths.ProviderRecordsMigratedKey] = true,
+                    [ConfigurationPaths.ProviderLinksConfirmedKey] = true
+                }
             };
         }
 

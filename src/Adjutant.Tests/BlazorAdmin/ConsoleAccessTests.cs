@@ -203,15 +203,18 @@ public class ConsoleAccessTests
     [TestMethod]
     public void AMember_CannotGetALocalFileFromTheRecordEither()
     {
-        // A record that itself points at a local file is for administrators' accounts only.
+        // A record cannot set the source or a file path, so it cannot point the account at a local file.
         var localRecord = new ProviderDefinition
         {
             Id = "json-files", DisplayName = "JSON", Type = "json",
-            Settings = new() { ["source"] = "local" }
+            Settings = new() { ["source"] = "local", ["filePath"] = "/data/calendar.json" }
         };
+        var account = JsonAccount(new() { ["source"] = "onedrive", ["oneDrivePath"] = "/calendar.json" });
 
-        Assert.IsNotNull(ConsoleAccess.CheckAccountSettings(Member,
-            JsonAccount(new() { ["source"] = "onedrive" }), localRecord));
+        Assert.IsFalse(ConsoleAccess.UsesLocalFile(account, localRecord));
+        Assert.IsNull(ConsoleAccess.CheckAccountSettings(Member, account, localRecord));
+        Assert.IsNotNull(ConsoleAccess.CheckAccountSettings(Member, JsonAccount(new()), localRecord),
+            "without a source of its own, the account would read a local file");
     }
 
     [TestMethod]

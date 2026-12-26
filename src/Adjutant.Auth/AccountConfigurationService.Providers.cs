@@ -63,12 +63,13 @@ public sealed partial class AccountConfigurationService
         }
     }
 
-    public async Task UpdateProviderAsync(ProviderDefinition provider, CancellationToken ct = default)
+    public async Task<ProviderUpdateResult> UpdateProviderAsync(
+        ProviderDefinition provider, string? confirmForOwner = null, CancellationToken ct = default)
     {
         await _fileLock.WaitAsync(ct);
         try
         {
-            var (root, _) = await ReadConfigAsync(ct);
+            var (root, accounts) = await ReadConfigAsync(ct);
             var providers = GetProvidersArray(root, create: false);
             var index = providers is null ? -1 : FindProviderIndex(providers, provider.Id);
             if (index < 0)
@@ -91,9 +92,14 @@ public sealed partial class AccountConfigurationService
                 throw new ProviderValidationException(error!);
 
             providers[index] = ProviderToNode(updated);
+            var accountsToConfirm = ConfirmForOwner(accounts, current, updated, AdminEmailAllowList.Normalize(confirmForOwner));
             await WriteConfigAsync(root, ct);
 
             _logger.LogInformation("Updated provider record {ProviderId}", current.Id);
+            return new ProviderUpdateResult(
+                ProviderFingerprint.Changes(EffectiveProviderConfig.RecordSettings(current), EffectiveProviderConfig.RecordSettings(updated))
+                    .Select(change => change.Key).ToList(),
+                accountsToConfirm);
         }
         finally
         {
@@ -242,7 +248,13 @@ public sealed partial class AccountConfigurationService
             // The accounts keep their inline settings, so an older version that does not know
             // provider records still works after a downgrade.
             foreach (var (index, providerId) in plan.Links)
-                SetProperty(accounts[index]!.AsObject(), "ProviderId", providerId);
+            {
+                var account = accounts[index]!.AsObject();
+                SetProperty(account, "ProviderId", providerId);
+                // The record has the account's own settings, so there is nothing for the owner to review.
+                if (GetStringProperty(account, "Owner") is not null && FindLinkedProvider(root, account) is { } linked)
+                    SetConfirmation(account, linked);
+            }
             SetProperty(adjutant, ConfigurationPaths.ProviderRecordsMigratedKey, true);
 
             await WriteConfigAsync(root, ct);
@@ -256,6 +268,157 @@ public sealed partial class AccountConfigurationService
         {
             _fileLock.Release();
         }
+    }
+
+    public async Task<int> ConfirmExistingProviderLinksAsync(CancellationToken ct = default)
+    {
+        await _fileLock.WaitAsync(ct);
+        try
+        {
+            if (!File.Exists(ConfigurationPaths.GetConfigFilePath()))
+                return 0;
+
+            // The upgrade runs once. Later it would accept a change that the owner has not reviewed.
+            var (root, accounts) = await ReadConfigAsync(ct);
+            var adjutant = GetAdjutantSection(root);
+            if (GetChild(adjutant, ConfigurationPaths.ProviderLinksConfirmedKey) is JsonValue done &&
+                done.TryGetValue<bool>(out var confirmed) && confirmed)
+                return 0;
+
+            var count = 0;
+            foreach (var account in accounts.OfType<JsonObject>())
+            {
+                if (GetStringProperty(account, "Owner") is null || GetChild(account, ConfirmedProviderProperty) is not null ||
+                    FindLinkedProvider(root, account) is not { } provider)
+                    continue;
+                SetConfirmation(account, provider);
+                count++;
+            }
+
+            if (!CanWrite(GetConfigPath()))
+            {
+                if (count > 0)
+                    _logger.LogWarning(
+                        "The config file is read-only, so the provider records of {Count} owned account(s) could not be confirmed. " +
+                        "These accounts are inactive. Make the file writable and restart the server.", count);
+                return 0;
+            }
+
+            SetProperty(adjutant, ConfigurationPaths.ProviderLinksConfirmedKey, true);
+            await WriteConfigAsync(root, ct);
+            if (count > 0)
+                _logger.LogInformation("Confirmed the current provider record of {Count} owned account(s) (one-time upgrade)", count);
+            return count;
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    // ── Owner confirmation ───────────────────────────────────────────
+
+    private const string ConfirmedProviderProperty = "ConfirmedProvider";
+
+    public async Task ConfirmProviderAsync(string accountId, string expectedFingerprint, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(expectedFingerprint);
+
+        await _fileLock.WaitAsync(ct);
+        try
+        {
+            var (root, accounts) = await ReadConfigAsync(ct);
+            var index = FindAccountIndex(accounts, accountId);
+            if (index < 0)
+                throw new InvalidOperationException($"Account '{accountId}' not found.");
+
+            var node = accounts[index]!.AsObject();
+            if (FindLinkedProvider(root, node) is null)
+                throw new ProviderValidationException($"Account '{accountId}' has no usable provider record to confirm.");
+
+            ConfirmLink(root, node, expectedFingerprint);
+            await WriteConfigAsync(root, ct);
+            _logger.LogInformation("The owner of account '{AccountId}' confirmed its provider record", accountId);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Confirms the provider record of an owned account when the caller saw the record as it is
+    /// now. Without a fingerprint the account stays unconfirmed. Throws when the record changed
+    /// after the caller read it, so nobody confirms settings that they did not see.
+    /// </summary>
+    private static void ConfirmLink(JsonObject root, JsonObject account, string? expectedFingerprint)
+    {
+        if (expectedFingerprint is null || GetStringProperty(account, "Owner") is null ||
+            FindLinkedProvider(root, account) is not { } provider)
+            return;
+
+        if (!string.Equals(expectedFingerprint, ProviderFingerprint.Compute(provider), StringComparison.Ordinal))
+            throw new ProviderValidationException(
+                $"Provider record '{provider.Id}' changed while this page was open. Reload the page and review its settings again.");
+        SetConfirmation(account, provider);
+    }
+
+    private static void SetConfirmation(JsonObject account, ProviderDefinition provider)
+    {
+        var confirmed = ProviderFingerprint.Confirm(provider, DateTimeOffset.UtcNow);
+        SetProperty(account, ConfirmedProviderProperty, new JsonObject
+        {
+            ["Fingerprint"] = confirmed.Fingerprint,
+            ["Settings"] = DictionaryToNode(confirmed.Settings),
+            ["ConfirmedUtc"] = confirmed.ConfirmedUtc!.Value.ToString("O", CultureInfo.InvariantCulture)
+        });
+    }
+
+    /// <summary>
+    /// Confirms a saved record for the accounts of the administrator who saved it, and counts the
+    /// other accounts that the change makes inactive.
+    /// </summary>
+    private static int ConfirmForOwner(JsonArray accounts, ProviderDefinition before, ProviderDefinition after, string? owner)
+    {
+        var oldFingerprint = ProviderFingerprint.Compute(before);
+        var changed = oldFingerprint != ProviderFingerprint.Compute(after);
+        var stopped = 0;
+        foreach (var account in accounts.OfType<JsonObject>())
+        {
+            if (GetStringProperty(account, "Owner") is not { } accountOwner || !IsLinkedTo(account, after))
+                continue;
+
+            if (owner is not null && string.Equals(accountOwner, owner, StringComparison.OrdinalIgnoreCase))
+                SetConfirmation(account, after);
+            else if (changed && ParseConfirmedProvider(account)?.Fingerprint == oldFingerprint)
+                stopped++;
+        }
+        return stopped;
+    }
+
+    /// <summary>The record that the account names, or null when it is missing, in another organization or of another type.</summary>
+    private static ProviderDefinition? FindLinkedProvider(JsonObject root, JsonObject account) =>
+        ParseProviders(GetProvidersArray(root, create: false))
+            .Where(p => string.Equals(p.Id, GetStringProperty(account, "ProviderId"), StringComparison.OrdinalIgnoreCase))
+            .Take(1)
+            .FirstOrDefault(p => IsLinkedTo(account, p));
+
+    private static bool IsLinkedTo(JsonObject account, ProviderDefinition provider) =>
+        string.Equals(GetStringProperty(account, "ProviderId"), provider.Id, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(GetStringProperty(account, "OrganizationId") ?? AccountInfo.DefaultOrganizationId, provider.OrganizationId, StringComparison.Ordinal) &&
+        ProviderTypes.AreSame(GetStringProperty(account, "Provider"), provider.Type);
+
+    private static ConfirmedProvider? ParseConfirmedProvider(JsonObject account)
+    {
+        if (GetChild(account, ConfirmedProviderProperty) is not JsonObject obj)
+            return null;
+        return new ConfirmedProvider
+        {
+            Fingerprint = AsString(GetChild(obj, "Fingerprint")) ?? "",
+            Settings = ReadSettings(GetChild(obj, "Settings")),
+            ConfirmedUtc = DateTimeOffset.TryParse(AsString(GetChild(obj, "ConfirmedUtc")),
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : null
+        };
     }
 
     // ── Account links ────────────────────────────────────────────────

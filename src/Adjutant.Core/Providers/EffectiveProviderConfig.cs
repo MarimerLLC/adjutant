@@ -27,14 +27,17 @@ public enum ProviderLinkStatus
     HostNotAllowed,
 
     /// <summary>The record's client secret cannot be decrypted (for example, the key ring changed).</summary>
-    SecretUnreadable
+    SecretUnreadable,
+
+    /// <summary>The record changed, and the account's owner has not confirmed the change (see <see cref="ProviderFingerprint"/>).</summary>
+    Unconfirmed
 }
 
 /// <summary>The result of <see cref="EffectiveProviderConfig.Resolve"/>.</summary>
 /// <param name="Account">
 /// The account to load. When <see cref="IsUsable"/> is false, it is a disabled copy with an
 /// empty <see cref="AccountInfo.ProviderConfig"/> and <see cref="AccountInfo.ProviderUnavailable"/>
-/// set, so no tool can use it and it holds no secret.
+/// (or <see cref="AccountInfo.ProviderUnconfirmed"/>) set, so no tool can use it and it holds no secret.
 /// </param>
 /// <param name="Status">Why the account can or cannot be used.</param>
 public sealed record EffectiveAccount(AccountInfo Account, ProviderLinkStatus Status)
@@ -56,6 +59,20 @@ public static class EffectiveProviderConfig
     public const string ClientSecretKey = "clientSecret";
 
     private static readonly StringComparer KeyComparer = StringComparer.OrdinalIgnoreCase;
+
+    // Keys that a record may set for each type. Merge ignores every other key, so a record can
+    // never replace an account's own values (user name, password, feed URL, file source).
+    private static readonly Dictionary<string, HashSet<string>> RecordKeys = new()
+    {
+        [ProviderTypes.Microsoft365] = Keys("clientId", "tenantId", "scopes"),
+        [ProviderTypes.OutlookCom] = Keys("clientId", "tenantId", "scopes"),
+        [ProviderTypes.Google] = Keys("clientId", "scopes"),
+        [ProviderTypes.Imap] = Keys("imapHost", "imapPort", "smtpHost", "smtpPort"),
+        [ProviderTypes.Exchange] = Keys("ewsUrl"),
+        [ProviderTypes.Dav] = Keys("preset", "caldavUrl", "carddavUrl"),
+        [ProviderTypes.Ics] = Keys(),
+        [ProviderTypes.Json] = Keys("clientId", "tenantId")
+    };
 
     // Keys that an account may carry for each type, when the record does not set them.
     private static readonly Dictionary<string, HashSet<string>> AccountKeys = new()
@@ -100,6 +117,8 @@ public static class EffectiveProviderConfig
         var status = CheckLink(account, provider);
         if (status != ProviderLinkStatus.Ok)
             return Inactive(account, status);
+        if (!ProviderFingerprint.IsConfirmed(account, provider!))
+            return Inactive(account, ProviderLinkStatus.Unconfirmed);
 
         var merged = Merge(account.ProviderConfig, provider!, out var rejectedKeys);
         if (rejectedKeys.Count > 0)
@@ -146,7 +165,32 @@ public static class EffectiveProviderConfig
     }
 
     /// <summary>
+    /// The settings that the record supplies to its accounts: the keys that a record of its type
+    /// may set, with a value. Every other key in <see cref="ProviderDefinition.Settings"/> has no
+    /// effect (see <see cref="IgnoredRecordKeys"/>).
+    /// </summary>
+    public static Dictionary<string, string> RecordSettings(ProviderDefinition provider)
+    {
+        var type = ProviderTypes.Normalize(provider.Type) ?? "";
+        return provider.Settings
+            .Where(kv => !string.IsNullOrWhiteSpace(kv.Value) && IsIn(RecordKeys, type, kv.Key))
+            .ToDictionary(kv => kv.Key, kv => kv.Value, KeyComparer);
+    }
+
+    /// <summary>The keys in the record's settings that a record of its type may not set, so they have no effect.</summary>
+    public static IReadOnlyList<string> IgnoredRecordKeys(ProviderDefinition provider)
+    {
+        var type = ProviderTypes.Normalize(provider.Type) ?? "";
+        return provider.Settings
+            .Where(kv => !string.IsNullOrWhiteSpace(kv.Value) && !IsIn(RecordKeys, type, kv.Key))
+            .Select(kv => kv.Key)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
     /// Merges the record's settings with the account's own values. Keys that the record sets win.
+    /// The record adds only the keys that its type allows (see <see cref="RecordSettings"/>).
     /// The account adds only the keys that its type allows. Keys of the account that the record
     /// does not allow are left out.
     /// </summary>
@@ -155,12 +199,7 @@ public static class EffectiveProviderConfig
         IReadOnlyDictionary<string, string> accountConfig, ProviderDefinition provider, out IReadOnlyList<string> rejectedHostKeys)
     {
         var type = ProviderTypes.Normalize(provider.Type) ?? "";
-        var merged = new Dictionary<string, string>(KeyComparer);
-        foreach (var (key, value) in provider.Settings)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-                merged[key] = value;
-        }
+        var merged = RecordSettings(provider);
 
         if (!string.IsNullOrEmpty(provider.ClientSecret))
             merged[ClientSecretKey] = provider.ClientSecret;
@@ -231,9 +270,10 @@ public static class EffectiveProviderConfig
     {
         var type = ProviderTypes.Normalize(provider.Type) ?? "";
         var result = new Dictionary<string, string>(KeyComparer);
+        var recordSettings = RecordSettings(provider);
         foreach (var (key, value) in accountConfig)
         {
-            if (provider.Settings.TryGetValue(key, out var set) && !string.IsNullOrWhiteSpace(set))
+            if (recordSettings.ContainsKey(key))
                 continue;
             if (IsIn(AccountKeys, type, key) || (IsIn(HostKeys, type, key) && !string.IsNullOrWhiteSpace(value)) ||
                 (type == ProviderTypes.Dav && KeyComparer.Equals(key, PresetKey) && !string.IsNullOrWhiteSpace(value)))
@@ -288,13 +328,9 @@ public static class EffectiveProviderConfig
     private static List<string> ProviderHosts(ProviderDefinition provider)
     {
         var type = ProviderTypes.Normalize(provider.Type) ?? "";
-        IEnumerable<KeyValuePair<string, string>> settings = provider.Settings;
-        if (type == ProviderTypes.Dav && provider.Settings.ContainsKey("preset"))
-        {
-            var expanded = new Dictionary<string, string>(provider.Settings, KeyComparer);
-            DavHostPolicy.ApplyPreset(null, expanded);
-            settings = expanded;
-        }
+        var settings = RecordSettings(provider);
+        if (type == ProviderTypes.Dav && settings.ContainsKey(PresetKey))
+            DavHostPolicy.ApplyPreset(null, settings);
 
         var hosts = new List<string>();
         foreach (var (key, value) in settings)
@@ -308,7 +344,9 @@ public static class EffectiveProviderConfig
     // Enabled stays false as well, so code that reads only Enabled still refuses the account.
     private static EffectiveAccount Inactive(AccountInfo account, ProviderLinkStatus status) =>
         new(account.WithProviderConfig(new Dictionary<string, string>(KeyComparer), enabled: false)
-            .WithRuntimeState(providerUnavailable: true), status);
+            .WithRuntimeState(
+                providerUnavailable: status != ProviderLinkStatus.Unconfirmed,
+                providerUnconfirmed: status == ProviderLinkStatus.Unconfirmed), status);
 
     private static bool IsIn(Dictionary<string, HashSet<string>> table, string type, string key) =>
         table.TryGetValue(type, out var keys) && keys.Contains(key);

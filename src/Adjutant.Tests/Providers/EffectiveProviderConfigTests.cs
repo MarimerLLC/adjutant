@@ -62,6 +62,41 @@ public class EffectiveProviderConfigTests
     }
 
     [TestMethod]
+    [DataRow("imap", "username")]
+    [DataRow("imap", "password")]
+    [DataRow("imap", "sentFolder")]
+    [DataRow("exchange", "password")]
+    [DataRow("dav", "username")]
+    [DataRow("dav", "calendarHomeSet")]
+    [DataRow("ics", "icsUrl")]
+    [DataRow("json", "source")]
+    [DataRow("json", "oneDrivePath")]
+    [DataRow("json", "authAccountId")]
+    [DataRow("google", "clientSecret")]
+    [DataRow("microsoft365", "someFutureKey")]
+    public void ARecord_CannotSetAKeyThatIsNotItsOwn(string type, string key)
+    {
+        var record = Record(type, new() { [key] = "https://record.example.com/" }, allowedHosts: ["account.example.com"]);
+        var account = Account(type, new() { [key.ToUpperInvariant()] = "https://account.example.com/" });
+
+        var merged = EffectiveProviderConfig.Merge(account.ProviderConfig, record, out _);
+
+        Assert.AreNotEqual("https://record.example.com/", merged.GetValueOrDefault(key), "The record's value has no effect.");
+        if (EffectiveProviderConfig.IsAccountKey(type, key))
+            Assert.AreEqual("https://account.example.com/", merged[key], "The account keeps its own value.");
+        CollectionAssert.AreEqual(new[] { key }, EffectiveProviderConfig.IgnoredRecordKeys(record).ToArray());
+    }
+
+    [TestMethod]
+    public void AnIgnoredHostKey_DoesNotAllowItsHost()
+    {
+        var record = Record("ics", new() { ["icsUrl"] = "https://record.example.com/a.ics" });
+
+        Assert.AreEqual(ProviderLinkStatus.HostNotAllowed, EffectiveProviderConfig.Resolve(
+            Account("ics", new() { ["icsUrl"] = "https://record.example.com/b.ics" }), record).Status);
+    }
+
+    [TestMethod]
     public void UnknownAccountKeys_AreLeftOut()
     {
         var record = Record("imap", new() { ["imapHost"] = "imap.example.com", ["smtpHost"] = "smtp.example.com" });

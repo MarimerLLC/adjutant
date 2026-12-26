@@ -148,8 +148,8 @@ the result.
 ## Disabled accounts
 
 An account can be inactive for several reasons: its owner disabled it,
-an administrator disabled it, its provider record is unavailable, or an
-administrator disabled its owner. An inactive account is switched off
+an administrator disabled it, its provider record is unavailable or
+changed, or an administrator disabled its owner. An inactive account is switched off
 for every tool: `list_accounts` leaves it out, the fan-outs and smart
 routing never pick it, and naming it explicitly fails with an error that
 names the reason (in a `bulk_*` tool, just that item fails). If a
@@ -165,6 +165,10 @@ To find out why an account the user expects is missing, call
   enable it again.
 - `providerUnavailable`: an administrator must fix the provider record
   (Providers page), or the owner must choose another record.
+- `providerChanged`: an administrator changed the provider's settings. The
+  owner must review and confirm the change on the My accounts page of the
+  console. Do not advise them to confirm without checking the new server
+  or app with the administrator.
 - `ownerDisabled`: an administrator disabled the account's owner.
 
 Tell the user who can fix it rather than working around it. An account

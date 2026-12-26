@@ -36,7 +36,9 @@ internal static class AccountConfigurationEntry
 
         AnsiConsole.MarkupLine(
             $"[red]Error: Account '{Markup.Escape(effective.Account.Id)}' cannot be used: {Markup.Escape(problem)}.[/]");
-        AnsiConsole.MarkupLine("[dim]Fix the provider record in the admin console (Providers page), or link the account to another record.[/]");
+        AnsiConsole.MarkupLine(effective.Status == ProviderLinkStatus.Unconfirmed
+            ? "[dim]The owner must review and confirm the change on the My accounts page of the admin console.[/]"
+            : "[dim]Fix the provider record in the admin console (Providers page), or link the account to another record.[/]");
         return true;
     }
 
@@ -107,5 +109,11 @@ internal static class AccountConfigurationEntry
         }
 
         account["ProviderId"] = providerId;
+        // The owner's confirmation goes with the link. The CLI never confirms a changed record.
+        foreach (var property in AccountConfigJson.ConfirmedProviderProperties)
+        {
+            if (previous.TryGetValue(property, out var value))
+                account[property] = value;
+        }
     }
 }

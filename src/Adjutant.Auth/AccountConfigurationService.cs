@@ -72,7 +72,7 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
         return accounts.FirstOrDefault(a => a.Id.Equals(accountId, StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task AddAccountAsync(AccountInfo account, CancellationToken ct = default)
+    public async Task AddAccountAsync(AccountInfo account, string? expectedProviderFingerprint = null, CancellationToken ct = default)
     {
         await _fileLock.WaitAsync(ct);
         try
@@ -86,7 +86,9 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
                 throw new InvalidOperationException($"Account '{account.Id}' has cached credentials. Choose a new account ID.");
             CheckProviderLink(root, account, storedProviderId: null);
 
-            accountsArray.Add(AccountInfoToNode(account));
+            var node = AccountInfoToNode(account);
+            ConfirmLink(root, node, expectedProviderFingerprint);
+            accountsArray.Add(node);
             await WriteConfigAsync(root, ct);
 
             _logger.LogInformation("Added account '{AccountId}' ({Provider})", account.Id, account.Provider);
@@ -97,7 +99,7 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
         }
     }
 
-    public async Task UpdateAccountAsync(AccountInfo account, CancellationToken ct = default)
+    public async Task UpdateAccountAsync(AccountInfo account, string? expectedProviderFingerprint = null, CancellationToken ct = default)
     {
         await _fileLock.WaitAsync(ct);
         try
@@ -110,13 +112,20 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
 
             // An edit may have started before the operator reassigned the account.
             var current = accountsArray[index]?.AsObject();
-            CheckProviderLink(root, account, GetStringProperty(current, "ProviderId"));
+            var storedProviderId = GetStringProperty(current, "ProviderId");
+            CheckProviderLink(root, account, storedProviderId);
             var updated = AccountInfoToNode(account);
             updated["Owner"] = GetStringProperty(current, "Owner");
             updated["OrganizationId"] = GetStringProperty(current, "OrganizationId") ?? AccountInfo.DefaultOrganizationId;
             // Only SetAdminDisabledAsync changes an administrator's disable, so an edit by the
             // owner can never clear it.
             CopyAdminDisabled(current, updated);
+            // The confirmation also comes from the stored entry, never from the caller. An edit that
+            // keeps the record must not accept a change that the owner has not reviewed.
+            if (!string.Equals(storedProviderId, account.ProviderId, StringComparison.OrdinalIgnoreCase))
+                ConfirmLink(root, updated, expectedProviderFingerprint);
+            else if (GetChild(current!, ConfirmedProviderProperty) is { } confirmed && !string.IsNullOrWhiteSpace(storedProviderId))
+                updated[ConfirmedProviderProperty] = confirmed.DeepClone();
             accountsArray[index] = updated;
             await WriteConfigAsync(root, ct);
 
@@ -180,6 +189,8 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
 
             RemoveProperty(node, "Owner");
             node["Owner"] = normalized;
+            if (FindLinkedProvider(root, node) is { } provider)
+                SetConfirmation(node, provider);
             await WriteConfigAsync(root, ct);
             _logger.LogInformation("Assigned an owner to account '{AccountId}'", accountId);
         }
@@ -504,6 +515,7 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
                 DisplayName = displayName,
                 Provider = provider,
                 ProviderId = GetStringProperty(obj, "ProviderId"),
+                ConfirmedProvider = ParseConfirmedProvider(obj),
                 Enabled = enabled,
                 AdminDisabled = GetBoolProperty(obj, "AdminDisabled") ?? false,
                 AdminDisabledBy = GetStringProperty(obj, "AdminDisabledBy"),

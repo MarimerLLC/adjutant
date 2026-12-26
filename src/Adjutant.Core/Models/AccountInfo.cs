@@ -36,6 +36,13 @@ public class AccountInfo
     public string? ProviderId { get; init; }
 
     /// <summary>
+    /// The settings of the provider record that the owner last confirmed. While the record has
+    /// other settings, the account is inactive (<see cref="ProviderUnconfirmed"/>). Not used for an
+    /// account without an owner. Only the server writes it, never a form or a request.
+    /// </summary>
+    public ConfirmedProvider? ConfirmedProvider { get; init; }
+
+    /// <summary>
     /// Email domains associated with this account for smart routing (e.g., ["example.com"])
     /// </summary>
     public List<string> Domains { get; init; } = new();
@@ -64,6 +71,12 @@ public class AccountInfo
     /// missing, disabled or does not fit, so the account cannot be used.
     /// </summary>
     public bool ProviderUnavailable { get; internal init; }
+
+    /// <summary>
+    /// Set by the registry, never read from configuration: an administrator changed the account's
+    /// provider record, and the owner has not confirmed the change.
+    /// </summary>
+    public bool ProviderUnconfirmed { get; internal init; }
 
     /// <summary>
     /// Set by the MCP view of the registry, never read from configuration: an administrator
@@ -134,18 +147,20 @@ public class AccountInfo
     /// another <see cref="Enabled"/> value. Every other property is copied unchanged.
     /// </summary>
     public AccountInfo WithProviderConfig(Dictionary<string, string> providerConfig, bool? enabled = null) =>
-        Copy(providerConfig, enabled ?? Enabled, ProviderUnavailable, OwnerDisabled, ProviderHostPatterns);
+        Copy(providerConfig, enabled ?? Enabled, ProviderUnavailable, ProviderUnconfirmed, OwnerDisabled, ProviderHostPatterns);
 
     /// <summary>A copy with the runtime flags set. Every other property is copied unchanged.</summary>
-    internal AccountInfo WithRuntimeState(bool? providerUnavailable = null, bool? ownerDisabled = null) =>
-        Copy(ProviderConfig, Enabled, providerUnavailable ?? ProviderUnavailable, ownerDisabled ?? OwnerDisabled, ProviderHostPatterns);
+    internal AccountInfo WithRuntimeState(
+        bool? providerUnavailable = null, bool? ownerDisabled = null, bool? providerUnconfirmed = null) =>
+        Copy(ProviderConfig, Enabled, providerUnavailable ?? ProviderUnavailable, providerUnconfirmed ?? ProviderUnconfirmed,
+            ownerDisabled ?? OwnerDisabled, ProviderHostPatterns);
 
     /// <summary>A copy with <see cref="ProviderHostPatterns"/> set. Every other property is copied unchanged.</summary>
     internal AccountInfo WithProviderHostPatterns(IReadOnlyList<string> patterns) =>
-        Copy(ProviderConfig, Enabled, ProviderUnavailable, OwnerDisabled, patterns);
+        Copy(ProviderConfig, Enabled, ProviderUnavailable, ProviderUnconfirmed, OwnerDisabled, patterns);
 
     private AccountInfo Copy(Dictionary<string, string> providerConfig, bool enabled, bool providerUnavailable,
-        bool ownerDisabled, IReadOnlyList<string>? hostPatterns) => new()
+        bool providerUnconfirmed, bool ownerDisabled, IReadOnlyList<string>? hostPatterns) => new()
     {
         Id = Id,
         Owner = Owner,
@@ -153,12 +168,14 @@ public class AccountInfo
         DisplayName = DisplayName,
         Provider = Provider,
         ProviderId = ProviderId,
+        ConfirmedProvider = ConfirmedProvider,
         Domains = Domains,
         Enabled = enabled,
         AdminDisabled = AdminDisabled,
         AdminDisabledBy = AdminDisabledBy,
         AdminDisabledUtc = AdminDisabledUtc,
         ProviderUnavailable = providerUnavailable,
+        ProviderUnconfirmed = providerUnconfirmed,
         OwnerDisabled = ownerDisabled,
         ProviderHostPatterns = hostPatterns,
         Priority = Priority,
