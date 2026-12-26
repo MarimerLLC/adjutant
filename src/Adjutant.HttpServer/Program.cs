@@ -176,6 +176,7 @@ public class Program
         // One guarded change at a time on Users and Settings, so the last-admin check holds.
         builder.Services.AddSingleton<ConsoleChangeGate>();
         builder.Services.AddSingleton<ConsoleUsers>();
+        builder.Services.AddSingleton<ConsoleSignInProviders>();
 
         // Background sweeper for the attachment store (uploads land here only
         // in HTTP mode, so eviction is HTTP-side too).

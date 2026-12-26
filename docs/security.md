@@ -198,7 +198,9 @@ verified email addresses.
   takes the authority of its next sign-in. If you move a provider to a different authority (for
   example from the Entra `common` endpoint to one tenant), every user that it bound is refused.
   To let them in again, remove the `authority` value of their records in `admin-users.json` on
-  the host and restart.
+  the host and restart. **Settings** shows how many users a changed authority refuses and asks for a
+  confirmation. It does not save a change that could leave no way into the console; turn admin
+  token login to **Always on** first.
 - **Removal keeps the binding.** Removing a user from the allow-list keeps their record, with the
   provider, the authority and the subject. If the address is added again, it must sign in with
   the same provider account. So an instance administrator cannot remove a member, add the address
@@ -216,7 +218,8 @@ verified email addresses.
 - **Break-glass token login.** The admin token can log in to the console while the server has no
   reachable instance administrator, and is hidden automatically while it has one. A reachable
   instance administrator is enabled, on the allow-list, and has signed in before through a
-  provider that is configured now. A member's sign-in does not turn token login off. A provider
+  provider that is configured now and still uses the authority that they are bound to. A member's
+  sign-in does not turn token login off. A provider
   that is configured but has never worked does not turn it off either, so a mistake in the
   provider settings can't lock the operator out. It is compared in fixed time. Override with
   `AdminAuth:AllowTokenLogin`, or from **Settings** in the console. It is never accepted over

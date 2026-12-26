@@ -66,7 +66,9 @@ public class AdminAuthConfiguration
     /// <summary>
     /// True when at least one user is a reachable instance administrator: enabled, an instance
     /// administrator, still on the allow-list, and signed in before through a provider that is
-    /// configured now. Such a user can always get back into the console without the token.
+    /// configured now and still uses the authority that the user is bound to. Such a user can
+    /// always get back into the console without the token. A record without an authority (from
+    /// before the authority check) counts: its next sign-in adopts the current one.
     /// </summary>
     /// <param name="users">The users to count, for example the list after a planned change.</param>
     /// <param name="allowedEntries">The allow-list to use; <see cref="AllowedEmails"/> when null.</param>
@@ -81,7 +83,73 @@ public class AdminAuthConfiguration
         return users.Any(user =>
             user is { Enabled: true, EffectiveRole: UserRole.InstanceAdmin, HasSignedIn: true } &&
             schemes.Contains(user.Provider) &&
+            !IsBoundElsewhere(user, GetProvider(user.Provider)?.Authority) &&
             AdminEmailAllowList.IsAllowed(user.Email, entries));
+    }
+
+    /// <summary>
+    /// True when the user is bound to a different authority than <paramref name="authority"/>, so
+    /// <see cref="IAdminUserStore.RecordSignIn"/> refuses their sign-in through it.
+    /// </summary>
+    private static bool IsBoundElsewhere(AdminUser user, string? authority) =>
+        AdminUserStore.NormalizeAuthority(user.Authority) is { } bound &&
+        AdminUserStore.NormalizeAuthority(authority) is { } current &&
+        !string.Equals(bound, current, StringComparison.Ordinal);
+
+    /// <summary>
+    /// True when saving <paramref name="authority"/> moves a configured provider to a different
+    /// authority. A different spelling (see <see cref="AdminUserStore.NormalizeAuthority"/>) is
+    /// not a change, and neither is setting up a provider that is not configured now.
+    /// </summary>
+    public bool ChangesAuthority(string scheme, string authority) =>
+        GetProvider(scheme) is { IsConfigured: true } provider &&
+        !string.Equals(
+            AdminUserStore.NormalizeAuthority(provider.Authority),
+            AdminUserStore.NormalizeAuthority(authority),
+            StringComparison.Ordinal);
+
+    /// <summary>
+    /// The users who can sign in through <paramref name="scheme"/> as far as the allow-list and
+    /// their state go, but who are bound to a different authority than <paramref name="authority"/>.
+    /// </summary>
+    public IReadOnlyList<AdminUser> UsersRefusedByAuthority(IEnumerable<AdminUser> users, string scheme, string authority) =>
+        users.Where(user =>
+            user.Enabled &&
+            string.Equals(user.Provider, scheme, StringComparison.OrdinalIgnoreCase) &&
+            IsBoundElsewhere(user, authority) &&
+            AdminEmailAllowList.IsAllowed(user.Email, AllowedEmails)).ToList();
+
+    /// <summary>
+    /// True when moving the provider <paramref name="scheme"/> to <paramref name="authority"/>
+    /// would leave no sure way into the console. It is checked like a removal of the provider,
+    /// except that an administrator who is already bound to the new authority (a move back) can
+    /// still sign in.
+    ///
+    /// An administrator without a bound authority is not a sure way in: nothing shows that the new
+    /// authority works for them. That matters in automatic mode too. Such a record still counts as
+    /// reachable after the change, so the token would stay off.
+    /// </summary>
+    public bool AuthorityChangeLocksOut(IReadOnlyCollection<AdminUser> users, string scheme, string authority)
+    {
+        if (AllowTokenLogin == true)
+            return false;
+
+        var otherSchemes = ConfiguredProviderSchemes()
+            .Where(s => !string.Equals(s, scheme, StringComparison.OrdinalIgnoreCase));
+        if (HasReachableInstanceAdmin(users, providerSchemes: otherSchemes))
+            return false;
+
+        var admins = users.Where(user =>
+            user is { Enabled: true, EffectiveRole: UserRole.InstanceAdmin } &&
+            string.Equals(user.Provider, scheme, StringComparison.OrdinalIgnoreCase) &&
+            AdminEmailAllowList.IsAllowed(user.Email, AllowedEmails)).ToList();
+        var unbound = admins.Where(user => AdminUserStore.NormalizeAuthority(user.Authority) is null).ToList();
+        if (admins.Except(unbound).Any(user => !IsBoundElsewhere(user, authority)))
+            return false;
+
+        // Set to off: nobody is left. Automatic: the token comes back, unless a record without an
+        // authority keeps it off.
+        return AllowTokenLogin == false || unbound.Count > 0;
     }
 
     /// <summary>

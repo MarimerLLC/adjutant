@@ -104,6 +104,24 @@ public class AdminAuthConfigurationTests
             "removing the last provider of the last administrator leaves no way in");
     }
 
+    [TestMethod]
+    public void Automatic_ComesBackWhenTheProviderMovesToAnotherAuthority()
+    {
+        // The administrator is bound to the old authority, so the sign-in would be refused.
+        var users = new FakeUsers(Admin("admin@example.com", "microsoft") with { Authority = "https://old.example/v2.0" });
+        Assert.IsTrue(Listed(Config(null, withProvider: true)).IsTokenLoginAllowed(users));
+
+        users.Users.Add(Admin("admin@example.com", "microsoft") with { Authority = "https://Login.MicrosoftOnline.com/common/v2.0/" });
+        Assert.IsFalse(Listed(Config(null, withProvider: true)).IsTokenLoginAllowed(users));
+    }
+
+    [TestMethod]
+    public void LocksOut_DoesNotCountAnAdminWhoIsBoundToAnotherAuthority()
+    {
+        var bound = new[] { Admin("admin@example.com", "microsoft") with { Authority = "https://old.example/v2.0" } };
+        Assert.IsTrue(Listed(Config(null, withProvider: true)).LocksOut(bound, allowTokenLoginAfter: false));
+    }
+
     private static AdminUser Admin(string email, string provider) => new()
     {
         Email = email,

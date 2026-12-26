@@ -1070,7 +1070,11 @@ sign-in has actually worked:
    unless you override it on the same page.
 
 Replacing a provider counts as starting over: a sign-in recorded through a provider that has
-since been removed does not turn token login off.
+since been removed does not turn token login off. The same applies when you move a provider to a
+different authority: its users are bound to the old one, so in automatic mode token login comes back
+when no other instance administrator can sign in. When token login is **Always off** and nobody else
+could sign in, **Settings** refuses the change. Set it to **Always on**, change the authority, let an
+instance administrator sign in again, and then set it back.
 
 Accounts and MCP keys that you create in a token session have no owner. They are in the legacy
 shared scope, which members cannot reach. Give such an account to a user with **Assign owner** on
@@ -1110,6 +1114,7 @@ keeps working, so both forms are valid. Because the encryption is tied to that k
   on later ones. The comparison ignores surrounding spaces, a trailing slash and the case of the
   scheme and the host. If you move a provider to a different authority, remove the `authority`
   value of its users in `admin-users.json` and restart; otherwise their sign-ins are refused.
+  **Settings** warns you with the number of users before it saves such a change.
 
 #### Managing users
 
