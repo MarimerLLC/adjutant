@@ -1,6 +1,7 @@
 # Sign-in Provider Changes Cannot Lock Everyone Out
 
 **Date:** 2026-12-26
+**Version:** 3.1.2
 
 ---
 
