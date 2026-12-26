@@ -1,4 +1,5 @@
 using Adjutant.Auth;
+using Adjutant.Core.Models;
 using Adjutant.Tests.Helpers;
 
 namespace Adjutant.Tests.Auth;
@@ -42,6 +43,40 @@ public class AccountValidationTests
     {
         var (isValid, _) = AccountValidation.ValidateAccountId(id);
         Assert.IsFalse(isValid);
+    }
+
+    // ── Tenant ID ────────────────────────────────────────────────────
+
+    [TestMethod]
+    [DataRow("common", true)]
+    [DataRow("consumers", true)]
+    [DataRow("12345678-1234-1234-1234-123456789abc", true)]
+    [DataRow("contoso.onmicrosoft.com", true)]
+    [DataRow(" contoso.com ", true)]
+    [DataRow("contoso.com/evil", false)]
+    [DataRow("common/oauth2/v2.0/authorize?x=", false)]
+    [DataRow("common#", false)]
+    [DataRow("..", false)]
+    [DataRow("a@evil.example.com", false)]
+    [DataRow("a\\b", false)]
+    [DataRow("%2e%2e", false)]
+    [DataRow("con toso", false)]
+    [DataRow("-contoso", false)]
+    public void TenantId_IsCheckedOnAccountsAndRecords(string tenantId, bool expected)
+    {
+        Dictionary<string, string> Config() => new() { ["tenantId"] = tenantId, ["clientId"] = "c" };
+
+        Assert.AreEqual(expected, AccountValidation.ValidateProviderConfig("microsoft365", Config()).IsValid);
+        Assert.AreEqual(expected, AccountValidation.ValidateProviderConfig("outlook.com", Config()).IsValid);
+        Assert.AreEqual(expected, AccountValidation.ValidateProviderConfig("json",
+            new(Config()) { ["source"] = "onedrive", ["oneDrivePath"] = "/a.json" }).IsValid);
+        foreach (var type in new[] { "microsoft365", "outlook.com", "json" })
+        {
+            Assert.AreEqual(expected, AccountValidation.ValidateProviderDefinition(new ProviderDefinition
+            {
+                Id = "rec", DisplayName = "Record", Type = type, Settings = Config()
+            }).IsValid, type);
+        }
     }
 
     // ── ValidateProvider ─────────────────────────────────────────────

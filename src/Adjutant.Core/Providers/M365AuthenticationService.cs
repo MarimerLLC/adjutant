@@ -158,6 +158,9 @@ public class M365AuthenticationService : IM365AuthenticationService
             return Task.FromResult(existing.App);
         }
 
+        if (!MicrosoftTenantId.IsValid(tenantId))
+            throw new ProviderOperationException($"Account '{accountId}' has an invalid tenant ID. {MicrosoftTenantId.Rule}");
+
         // Build MSAL application
         // Use the default redirect URI for desktop/native apps which works for both 
         // organizational (M365) and consumer (Outlook.com) accounts

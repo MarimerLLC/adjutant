@@ -1,6 +1,7 @@
 using System.Text;
 using Adjutant.Core.Configuration;
 using Adjutant.Core.Providers;
+using Adjutant.Core.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Identity.Client.Extensions.Msal;
 
@@ -76,6 +77,15 @@ public class M365AuthenticationServiceTests
         var newClient = await service.GetOrCreateAppAsync("utid", ClientId, AccountId);
         Assert.AreNotSame(oldClient, newClient);
         Assert.AreEqual("other@example.com", (await newClient.GetAccountsAsync()).Single().Username);
+    }
+
+    [TestMethod]
+    public async Task ATenantIdThatWouldChangeTheAuthorityUrl_IsRefused()
+    {
+        var service = new M365AuthenticationService(NullLogger<M365AuthenticationService>.Instance);
+
+        await Assert.ThrowsExactlyAsync<ProviderOperationException>(
+            () => service.GetOrCreateAppAsync("common/../evil", ClientId, AccountId));
     }
 
     [TestMethod]

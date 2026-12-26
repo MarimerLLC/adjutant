@@ -123,6 +123,9 @@ public class AccountRegistry : IAccountRegistry, IAccountChangeNotifier, IDispos
                 continue;
             if (!result.TryAdd(provider.Id, provider))
                 _logger.LogWarning("Provider record {ProviderId} is defined more than once; the first definition is used", provider.Id);
+            else if (EffectiveProviderConfig.IgnoredRecordKeys(provider) is { Count: > 0 } ignored)
+                _logger.LogWarning("Provider record {ProviderId} sets keys that a {Type} record cannot set; they are ignored: {Keys}",
+                    provider.Id, provider.Type, string.Join(", ", ignored));
         }
         return result;
     }

@@ -475,12 +475,27 @@ must choose an enabled record when they add an account. See
 | `Type` | `microsoft365`, `outlook.com`, `google`, `imap`, `exchange`, `dav`, `ics` or `json` (aliases are accepted). The type cannot change after the record is created. |
 | `OrganizationId` | `default`. An account can use only a record of its own organization. |
 | `Enabled` | `false` makes every account that uses the record inactive. |
-| `Settings` | Provider-level keys, with the same names as in an account's `ProviderConfig`: `clientId`, `tenantId`, `scopes`, `imapHost`, `smtpHost`, ports, `ewsUrl`, DAV `preset`, `caldavUrl`, `carddavUrl`. Keys ignore case. |
+| `Settings` | Provider-level keys, with the same names as in an account's `ProviderConfig`. Only the keys in the table below have an effect. Keys ignore case. |
 | `ClientSecret` | Google only. Stored encrypted (`ENC:` prefix). The console never shows it again. |
 | `AllowedHosts` | IMAP, Exchange, DAV and ICS only. The hosts that an account may enter itself. |
 
+| Type | Keys that a record can set |
+|---|---|
+| `microsoft365`, `outlook.com` | `clientId`, `tenantId`, `scopes` |
+| `google` | `clientId`, `scopes` |
+| `imap` | `imapHost`, `imapPort`, `smtpHost`, `smtpPort` |
+| `exchange` | `ewsUrl` |
+| `dav` | `preset`, `caldavUrl`, `carddavUrl` |
+| `ics` | none (use `AllowedHosts`) |
+| `json` | `clientId`, `tenantId` |
+
+The server ignores every other key, and logs a warning with the key names when it loads the record.
+So a record cannot replace an account's own values, such as the user name, the password or the feed
+URL.
+
 A Microsoft 365 or Outlook.com record needs `clientId` and `tenantId`. A Google record needs
-`clientId` and a client secret. A URL setting other than `icsUrl` must be an HTTPS URL.
+`clientId` and a client secret. A URL setting must be an HTTPS URL. A `tenantId`, on a record or an
+account, must be a GUID, a domain name, or a name such as `common`: it goes into the sign-in URL.
 
 **Merge rules.** The server merges a record and an account like this:
 

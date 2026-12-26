@@ -121,6 +121,7 @@ public static class AccountConfigJson
         if (!ProviderTypes.AreSame(record.Type, replacement.Provider))
             return $"the provider record is for {record.Type} accounts";
 
+        var recordSettings = EffectiveProviderConfig.RecordSettings(record);
         foreach (var (key, value) in replacement.ProviderConfig)
         {
             if (string.IsNullOrWhiteSpace(value))
@@ -134,7 +135,7 @@ public static class AccountConfigJson
             }
 
             // The record's value wins, so a different value in the new entry would be ignored.
-            if (record.Settings.TryGetValue(key, out var recordValue) && !string.IsNullOrWhiteSpace(recordValue))
+            if (recordSettings.TryGetValue(key, out var recordValue))
             {
                 if (!SameSettingValue(key, recordValue, value))
                     return $"'{key}' is different from the provider record's";

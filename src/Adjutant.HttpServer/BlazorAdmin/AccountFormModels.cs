@@ -52,8 +52,7 @@ public abstract class AccountFormBase
 
     /// <summary>True when the selected record sets <paramref name="key"/>, so the form hides that field.</summary>
     public bool IsSetByProvider(string key) =>
-        SelectedProvider is not null &&
-        SelectedProvider.Settings.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
+        SelectedProvider is not null && EffectiveProviderConfig.RecordSettings(SelectedProvider).ContainsKey(key);
 
     /// <summary>
     /// True when the selected DAV record fixes the service URL for <paramref name="key"/>
@@ -63,7 +62,7 @@ public abstract class AccountFormBase
     {
         if (SelectedProvider is null)
             return false;
-        var settings = new Dictionary<string, string>(SelectedProvider.Settings, StringComparer.OrdinalIgnoreCase);
+        var settings = EffectiveProviderConfig.RecordSettings(SelectedProvider);
         if (settings.ContainsKey("preset"))
             DavHostPolicy.ApplyPreset(null, settings);
         return settings.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
