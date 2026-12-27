@@ -822,13 +822,13 @@ public sealed class DavProviderService : IDavProviderService
 
     public Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        bool flaggedOnly = false, CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
         => throw Unsupported("email");
 
     public Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, string query, int count = 20,
         DateTime? fromDate = null, DateTime? toDate = null, string? folder = null,
-        bool flaggedOnly = false, CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
         => throw Unsupported("email");
 
     public Task<EmailMessage?> GetEmailDetailsAsync(

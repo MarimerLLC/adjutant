@@ -490,6 +490,7 @@ public sealed partial class GetContextualEmailSummaryTool(
             ReceivedDateTime = email.ReceivedDateTime,
             IsRead = email.IsRead,
             IsFlagged = email.IsFlagged,
+            IsPinned = email.IsPinned,
             HasAttachments = email.HasAttachments,
             BodyPreview = bodyPreview
         };

@@ -155,8 +155,9 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
 
     public async Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        bool flaggedOnly = false, CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
     {
+        if (pinnedOnly) throw EmailPins.Unsupported();
         var folderXml = FolderId(folder ?? "inbox");
         var terms = new List<string>();
         if (unreadOnly) terms.Add("isread:false");
@@ -179,9 +180,10 @@ public sealed class ExchangeEwsProviderService : IExchangeProviderService
 
     public async Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, string query, int count = 20, DateTime? fromDate = null,
-        DateTime? toDate = null, string? folder = null, bool flaggedOnly = false,
+        DateTime? toDate = null, string? folder = null, bool flaggedOnly = false, bool pinnedOnly = false,
         CancellationToken cancellationToken = default)
     {
+        if (pinnedOnly) throw EmailPins.Unsupported();
         // Exchange rejects FindItem with both Restriction and QueryString. Use AQS exclusively.
         var terms = new List<string>();
         // The parentheses keep an OR in the caller's query from swallowing the flag term.

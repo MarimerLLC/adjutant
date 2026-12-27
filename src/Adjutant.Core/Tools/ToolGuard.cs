@@ -193,6 +193,29 @@ internal static class ToolGuard
     }
 
     /// <summary>
+    /// Throws when an explicitly named account has no pinned emails (see
+    /// <see cref="AccountCapabilities.HasEmailPins"/>).
+    /// </summary>
+    public static void RequireEmailPins(AccountInfo account)
+    {
+        if (!AccountCapabilities.HasEmailPins(account))
+            throw new McpException(
+                $"Account '{account.Id}' does not support pinned emails. {Providers.EmailPins.UnsupportedMessage}");
+    }
+
+    /// <summary>
+    /// Narrows a pinned-only fan-out to the accounts that have pins. The others can't hold a
+    /// pinned email, so skipping them loses nothing.
+    /// </summary>
+    public static List<AccountInfo> FilterByEmailPins(IEnumerable<AccountInfo> accounts)
+    {
+        var withPins = accounts.Where(AccountCapabilities.HasEmailPins).ToList();
+        return withPins.Count > 0
+            ? withPins
+            : throw new McpException($"No account supports pinned emails. {Providers.EmailPins.UnsupportedMessage}");
+    }
+
+    /// <summary>
     /// What a fan-out read tool tells the caller when the server has no enabled accounts at all.
     /// Says how to fix it, since the agent can only relay it to the user. Names both routes: the
     /// stdio server registers the same tools and has no admin console.

@@ -146,6 +146,15 @@ public static class AccountCapabilities
         IsAllowed(account, AccountPermission.CalendarRead);
 
     /// <summary>
+    /// Whether emails on this account can be pinned, listed by pin and unpinned: Outlook's pin,
+    /// on Microsoft 365 and Outlook.com accounts that permit reading email. Exchange (EWS) has
+    /// pins too, but they aren't supported yet.
+    /// </summary>
+    public static bool HasEmailPins(AccountInfo account) =>
+        account.Provider.ToLowerInvariant() is "microsoft365" or "m365" or "outlook.com" or "outlook" or "hotmail"
+        && IsAllowed(account, AccountPermission.EmailRead);
+
+    /// <summary>
     /// Maps a permission to the coarse capability it belongs to and whether it is a write.
     /// </summary>
     private static (string Capability, bool IsWrite) Describe(AccountPermission permission) => permission switch

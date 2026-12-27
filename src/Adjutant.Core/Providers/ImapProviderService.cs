@@ -417,8 +417,9 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
 
     public async Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        bool flaggedOnly = false, CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
     {
+        if (pinnedOnly) throw EmailPins.Unsupported();
         var cfg = await ResolveConfigAsync(accountId);
         var requestedFolder = folder;
         return await WithImapAsync<IEnumerable<EmailMessage>>(cfg, async client =>
@@ -443,8 +444,9 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
     public async Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, string query, int count = 20,
         DateTime? fromDate = null, DateTime? toDate = null, string? folder = null,
-        bool flaggedOnly = false, CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
     {
+        if (pinnedOnly) throw EmailPins.Unsupported();
         var cfg = await ResolveConfigAsync(accountId);
         var requestedFolder = folder;
         return await WithImapAsync<IEnumerable<EmailMessage>>(cfg, async client =>

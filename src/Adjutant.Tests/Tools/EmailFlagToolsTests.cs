@@ -76,7 +76,7 @@ public class EmailFlagToolsTests
     public async Task GetEmails_PassesFlaggedOnlyAndReportsIsFlagged()
     {
         var provExp = new IProviderServiceCreateExpectations();
-        provExp.Setups.GetEmailsAsync("acc-1", Arg.Any<int>(), false, Arg.Any<string?>(), true, Arg.Any<CancellationToken>())
+        provExp.Setups.GetEmailsAsync("acc-1", Arg.Any<int>(), false, Arg.Any<string?>(), true, Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>([Flagged]));
         var (registry, factory) = Wire(provExp);
 
@@ -92,7 +92,7 @@ public class EmailFlagToolsTests
     {
         var provExp = new IProviderServiceCreateExpectations();
         provExp.Setups.SearchEmailsAsync("acc-1", "x", Arg.Any<int>(), Arg.Any<DateTime?>(), Arg.Any<DateTime?>(),
-                Arg.Any<string?>(), true, Arg.Any<CancellationToken>())
+                Arg.Any<string?>(), true, Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ReturnValue(Task.FromResult<IEnumerable<EmailMessage>>([Flagged]));
         var (registry, factory) = Wire(provExp);
 

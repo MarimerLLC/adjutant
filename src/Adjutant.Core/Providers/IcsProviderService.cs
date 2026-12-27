@@ -321,13 +321,13 @@ public class IcsProviderService : IIcsProviderService
 
     public Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        bool flaggedOnly = false, CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
         => Task.FromResult(Enumerable.Empty<EmailMessage>());
 
     public Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, string query, int count = 20,
         DateTime? fromDate = null, DateTime? toDate = null, string? folder = null,
-        bool flaggedOnly = false, CancellationToken cancellationToken = default)
+        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
         => Task.FromResult(Enumerable.Empty<EmailMessage>());
 
     public Task<EmailMessage?> GetEmailDetailsAsync(

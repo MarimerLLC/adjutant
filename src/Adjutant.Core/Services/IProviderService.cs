@@ -14,12 +14,16 @@ public interface IProviderService
     /// <c>null</c> keeps the provider's default view.
     /// </param>
     /// <param name="flaggedOnly">Only return flagged (Gmail: starred) emails.</param>
+    /// <param name="pinnedOnly">
+    /// Only return emails pinned in Outlook. Providers without pins throw <see cref="NotSupportedException"/>.
+    /// </param>
     Task<IEnumerable<EmailMessage>> GetEmailsAsync(
         string accountId, 
         int count = 20, 
         bool unreadOnly = false,
         string? folder = null,
         bool flaggedOnly = false,
+        bool pinnedOnly = false,
         CancellationToken cancellationToken = default);
     
     Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
@@ -30,6 +34,7 @@ public interface IProviderService
         DateTime? toDate = null,
         string? folder = null,
         bool flaggedOnly = false,
+        bool pinnedOnly = false,
         CancellationToken cancellationToken = default);
     
     Task<EmailMessage?> GetEmailDetailsAsync(
@@ -132,6 +137,17 @@ public interface IProviderService
         string emailId,
         bool isFlagged,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Pins an email to the top of its folder in Outlook, or unpins it. Providers without pins
+    /// keep this default, which throws <see cref="NotSupportedException"/>.
+    /// </summary>
+    Task SetEmailPinAsync(
+        string accountId,
+        string emailId,
+        bool isPinned,
+        CancellationToken cancellationToken = default)
+        => throw Providers.EmailPins.Unsupported();
 
     /// <returns>
     /// The message's ID after the move (IDs change on Microsoft Graph and IMAP), or

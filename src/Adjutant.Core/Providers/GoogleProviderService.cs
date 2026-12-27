@@ -197,8 +197,10 @@ public class GoogleProviderService : IGoogleProviderService
         bool unreadOnly = false, 
         string? folder = null,
         bool flaggedOnly = false,
+        bool pinnedOnly = false,
         CancellationToken cancellationToken = default)
     {
+        if (pinnedOnly) throw EmailPins.Unsupported();
         var credential = await GetCredentialAsync(accountId, cancellationToken);
 
         try
@@ -246,8 +248,10 @@ public class GoogleProviderService : IGoogleProviderService
         DateTime? toDate = null, 
         string? folder = null,
         bool flaggedOnly = false,
+        bool pinnedOnly = false,
         CancellationToken cancellationToken = default)
     {
+        if (pinnedOnly) throw EmailPins.Unsupported();
         var credential = await GetCredentialAsync(accountId, cancellationToken);
 
         try

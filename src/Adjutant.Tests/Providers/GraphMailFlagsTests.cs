@@ -89,7 +89,7 @@ public class GraphMailFlagsTests
             OdataNextLink = SecondPage
         };
 
-        var found = await GraphMailFlags.CollectFlaggedAsync(Client(handler), first, 5, null, null, CancellationToken.None);
+        var found = await GraphMailFlags.CollectAsync(Client(handler), first, 5, null, null, GraphMailFlags.IsFlagged, CancellationToken.None);
 
         CollectionAssert.AreEqual(new[] { "m2", "m3" }, found.Select(m => m.Id).ToArray());
         Assert.AreEqual(SecondPage, Uri.UnescapeDataString(handler.Requests.Single().Uri.ToString()));
@@ -111,7 +111,7 @@ public class GraphMailFlagsTests
         var from = new DateTime(2026, 12, 5, 0, 0, 0, DateTimeKind.Utc);
         var to = new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc);
 
-        var two = await GraphMailFlags.CollectFlaggedAsync(Client(handler), first, 2, from, to, CancellationToken.None);
+        var two = await GraphMailFlags.CollectAsync(Client(handler), first, 2, from, to, GraphMailFlags.IsFlagged, CancellationToken.None);
 
         CollectionAssert.AreEqual(new[] { "a", "b" }, two.Select(m => m.Id).ToArray());
         Assert.AreEqual(0, handler.Requests.Count);
