@@ -200,9 +200,12 @@ verified email addresses.
   `Authority` setting). A subject is unique only at one authority, so a later sign-in through a
   different authority is refused, also when it presents the bound subject. Before the
   comparison, the server trims the value, removes a trailing slash, and lower-cases the scheme and
-  the host; the path (for example an Entra tenant) must match. A record from before this check
-  takes the authority of its next sign-in. If you move a provider to a different authority (for
-  example from the Entra `common` endpoint to one tenant), every user that it bound is refused.
+  the host; the path (for example an Entra tenant) must match. Records from before this check are
+  bound once, at the first start of version 3.2.0 or later, to the authority that their provider
+  has at that start. A record whose provider is not configured at that start stays unbound: it takes
+  the authority of its next sign-in, and the server logs a warning with the number of such records.
+  If you move a provider to a different authority (for example from the Entra `common` endpoint to
+  one tenant), every user that it bound is refused.
   To let them in again, remove the `authority` value of their records in `admin-users.json` on
   the host and restart. **Settings** shows how many users a changed authority or Microsoft client ID
   refuses, and asks for a confirmation. It does not save a change that could leave no way into the
@@ -266,11 +269,19 @@ Members must still look at what they confirm: the server name on the account for
 page is the server that gets their password. And they must trust everyone with access to the host.
 That person can read and change the data directory, and the console cannot protect against that.
 
-**Members must still trust instance administrators.** A user record from before authority binding
-takes the authority of its next sign-in. Until that sign-in, an instance administrator who points the
-sign-in provider at an issuer that they control, and who knows the user's subject, can sign in as that
-user and then confirm a provider change as the owner. See
-[#159](https://github.com/MarimerLLC/adjutant/issues/159).
+**A user record without a bound authority is not protected.** Its next sign-in binds it, so until then
+an instance administrator who points the sign-in provider at an issuer that they control, and who
+knows the user's subject, can sign in as that user and then confirm a provider change as the owner.
+A record has no authority in these cases only:
+
+- The user's sign-in provider was not configured at the first start of version 3.2.0 or later (see
+  [Authority binding](#admin-console-sign-in)). To find these records, look for users with a
+  `provider` and no `authority` in `admin-users.json` on the host.
+- Someone with access to the host removed the `authority` value, or the whole record, to let the user
+  bind again. Ask the user to sign in soon after that.
+
+The one-time binding trusts the provider settings of that start. If you do not trust an earlier
+change, check the sign-in providers before you upgrade.
 
 Every console page and every `/admin/*` endpoint asks one component (`ConsoleAccess`) about the
 actor. It reads the role and the enabled state from the user store on each call, so a change applies

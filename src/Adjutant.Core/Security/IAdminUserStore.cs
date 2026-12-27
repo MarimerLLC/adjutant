@@ -78,4 +78,14 @@ public interface IAdminUserStore
     /// Returns true when this call ran the upgrade.
     /// </summary>
     bool MigrateRoles(IEnumerable<string> allowedEntries) => false;
+
+    /// <summary>
+    /// The one-time upgrade to bound authorities, after <see cref="MigrateRoles"/>. Binds each user
+    /// who signed in before the authority was kept to the authority that their provider has now, so
+    /// a provider that is pointed at another issuer later cannot sign in as them. A record that has
+    /// an authority, or whose provider has none now, stays as it is. The store then records that
+    /// the upgrade ran, so later calls do nothing. Returns true when this call ran the upgrade.
+    /// </summary>
+    /// <param name="currentAuthority">The authority of a provider scheme now, or null when it is not configured.</param>
+    bool BindAuthorities(Func<string, string?> currentAuthority) => false;
 }

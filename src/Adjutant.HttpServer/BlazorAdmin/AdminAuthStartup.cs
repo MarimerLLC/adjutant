@@ -29,10 +29,7 @@ public static class AdminAuthStartup
 
         var users = app.Services.GetRequiredService<IAdminUserStore>();
 
-        // One-time upgrade to roles: everyone on the allow-list now stays an administrator.
-        // Addresses added later are members.
-        if (users.MigrateRoles(config.AllowedEmails))
-            logger.LogInformation("Console roles: existing allow-list entries are now instance administrators.");
+        UpgradeUserStore(users, config, logger);
 
         if (config.IsTokenLoginAllowed(users))
         {
@@ -63,6 +60,20 @@ public static class AdminAuthStartup
         logger.LogWarning("It is single-use, also written to {File} in the data directory,", AdminClaimCodeService.FileName);
         logger.LogWarning("and a new one is issued each time the server starts unclaimed.");
         logger.LogWarning("========================================================================");
+    }
+
+    /// <summary>Runs the one-time upgrades of the user store, before the server listens.</summary>
+    public static void UpgradeUserStore(IAdminUserStore users, AdminAuthConfiguration config, ILogger logger)
+    {
+        // Roles: everyone on the allow-list now stays an administrator. Addresses added later
+        // are members.
+        if (users.MigrateRoles(config.AllowedEmails))
+            logger.LogInformation("Console roles: existing allow-list entries are now instance administrators.");
+
+        // Authorities: users from before the authority check are bound to the provider settings of
+        // this start, not to those of their next sign-in, which an administrator can change first.
+        users.BindAuthorities(scheme =>
+            config.GetProvider(scheme) is { IsConfigured: true } provider ? provider.Authority : null);
     }
 
     /// <summary>

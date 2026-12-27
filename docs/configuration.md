@@ -1160,8 +1160,10 @@ keeps working, so both forms are valid. Because the encryption is tied to that k
   refused.
 - The provider's authority (its `Authority` setting) is bound on first sign-in too, and must match
   on later ones. The comparison ignores surrounding spaces, a trailing slash and the case of the
-  scheme and the host. If you move a provider to a different authority, remove the `authority`
-  value of its users in `admin-users.json` and restart; otherwise their sign-ins are refused.
+  scheme and the host. Users from before this check are bound once, at the first start of version
+  3.2.0 or later, to the authority that their provider has then (see
+  [Authority binding](security.md#admin-console-sign-in)). If you move a provider to a
+  different authority, remove the `authority` value of its users in `admin-users.json` and restart; otherwise their sign-ins are refused.
   **Settings** warns you with the number of users before it saves such a change.
 
 #### Managing users
