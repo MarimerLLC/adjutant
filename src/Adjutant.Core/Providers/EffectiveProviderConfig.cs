@@ -316,6 +316,15 @@ public static class EffectiveProviderConfig
         return Uri.CheckHostName(host) == UriHostNameType.Unknown ? null : host;
     }
 
+    /// <summary>
+    /// The host of a setting in its ASCII (punycode) form, for a person to check. A name with
+    /// look-alike letters from another alphabet then does not look like the real one.
+    /// </summary>
+    public static string? DisplayHost(string? value) =>
+        ExtractHost(value) is not { } host ? null
+        : Uri.TryCreate("https://" + host, UriKind.Absolute, out var uri) && uri.IdnHost.Length > 0 ? uri.IdnHost
+        : host;
+
     private static bool IsHostAllowed(string value, ProviderDefinition provider, IReadOnlyList<string> ownHosts)
     {
         var host = ExtractHost(value);

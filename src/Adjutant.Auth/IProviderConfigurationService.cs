@@ -30,7 +30,8 @@ public interface IProviderConfigurationService
     /// </summary>
     /// <param name="confirmForOwner">
     /// The address of the administrator who saves the record. The same write confirms the record
-    /// for the accounts that this administrator owns. Null (the admin token) confirms nothing.
+    /// for the accounts that this administrator owns, except those that already waited for a
+    /// confirmation. Null (the admin token) confirms nothing.
     /// </param>
     Task<ProviderUpdateResult> UpdateProviderAsync(ProviderDefinition provider, string? confirmForOwner = null, CancellationToken ct = default);
 
@@ -69,7 +70,7 @@ public interface IProviderConfigurationService
 
 /// <summary>The outcome of <see cref="IProviderConfigurationService.UpdateProviderAsync"/>.</summary>
 /// <param name="ChangedSettings">The names of the settings that changed, without their values.</param>
-/// <param name="AccountsToConfirm">The number of accounts that this change made inactive until their owners confirm it.</param>
+/// <param name="AccountsToConfirm">The number of accounts that wait for their owners after the save, including those that already waited.</param>
 public sealed record ProviderUpdateResult(IReadOnlyList<string> ChangedSettings, int AccountsToConfirm);
 
 /// <summary>The outcome of <see cref="IProviderConfigurationService.MigrateInlineProvidersAsync"/>.</summary>

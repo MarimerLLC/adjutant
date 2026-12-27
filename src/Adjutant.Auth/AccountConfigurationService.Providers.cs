@@ -376,24 +376,30 @@ public sealed partial class AccountConfigurationService
 
     /// <summary>
     /// Confirms a saved record for the accounts of the administrator who saved it, and counts the
-    /// other accounts that the change makes inactive.
+    /// accounts that wait for their owners after the save. An account of the administrator that was
+    /// already waiting keeps waiting: the form does not show what changed since its last confirmation.
     /// </summary>
     private static int ConfirmForOwner(JsonArray accounts, ProviderDefinition before, ProviderDefinition after, string? owner)
     {
         var oldFingerprint = ProviderFingerprint.Compute(before);
-        var changed = oldFingerprint != ProviderFingerprint.Compute(after);
-        var stopped = 0;
+        var newFingerprint = ProviderFingerprint.Compute(after);
+        var waiting = 0;
         foreach (var account in accounts.OfType<JsonObject>())
         {
             if (GetStringProperty(account, "Owner") is not { } accountOwner || !IsLinkedTo(account, after))
                 continue;
 
-            if (owner is not null && string.Equals(accountOwner, owner, StringComparison.OrdinalIgnoreCase))
+            var confirmed = ParseConfirmedProvider(account)?.Fingerprint;
+            if (confirmed == newFingerprint)
+                continue;
+
+            if (confirmed == oldFingerprint && owner is not null &&
+                string.Equals(accountOwner, owner, StringComparison.OrdinalIgnoreCase))
                 SetConfirmation(account, after);
-            else if (changed && ParseConfirmedProvider(account)?.Fingerprint == oldFingerprint)
-                stopped++;
+            else
+                waiting++;
         }
-        return stopped;
+        return waiting;
     }
 
     /// <summary>The record that the account names, or null when it is missing, in another organization or of another type.</summary>

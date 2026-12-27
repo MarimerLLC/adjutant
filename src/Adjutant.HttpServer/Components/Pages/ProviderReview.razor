@@ -196,7 +196,7 @@ else if (_account is not null && _record is not null)
         {
             <span class="text-muted">not set</span>
         }
-        else if (EffectiveProviderConfig.IsHostKey(_record!.Type, key) && EffectiveProviderConfig.ExtractHost(value) is { } host)
+        else if (EffectiveProviderConfig.IsHostKey(_record!.Type, key) && EffectiveProviderConfig.DisplayHost(value) is { } host)
         {
             <strong>@host</strong>
             @if (!string.Equals(host, value.Trim(), StringComparison.OrdinalIgnoreCase))

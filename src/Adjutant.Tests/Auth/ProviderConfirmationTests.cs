@@ -184,6 +184,30 @@ public class ProviderConfirmationTests
         Assert.AreEqual(ProviderLinkStatus.Ok, await StatusAsync("alice-other"), "an account on another record is not touched");
     }
 
+    [TestMethod]
+    public async Task ASave_DoesNotConfirmAnAdministratorsAccountThatAlreadyWaited()
+    {
+        await _service.AddAccountAsync(Account(owner: Admin, id: "admin-mail"), Fingerprint(Mail()));
+        await _service.UpdateProviderAsync(Mail(host: "new.example.com"), confirmForOwner: "other-admin@example.com");
+
+        var renamed = await _service.UpdateProviderAsync(Mail(host: "new.example.com", name: "Renamed"), confirmForOwner: Admin);
+        Assert.AreEqual(ProviderLinkStatus.Unconfirmed, await StatusAsync("admin-mail"));
+        Assert.AreEqual(1, renamed.AccountsToConfirm);
+
+        await _service.UpdateProviderAsync(Mail(host: "third.example.com"), confirmForOwner: Admin);
+        Assert.AreEqual(ProviderLinkStatus.Unconfirmed, await StatusAsync("admin-mail"));
+    }
+
+    [TestMethod]
+    public async Task TheCount_IncludesAccountsThatAlreadyWaited()
+    {
+        await _service.AddAccountAsync(Account(), Fingerprint(Mail()));
+
+        Assert.AreEqual(1, (await _service.UpdateProviderAsync(Mail(host: "one.example.com"))).AccountsToConfirm);
+        Assert.AreEqual(1, (await _service.UpdateProviderAsync(Mail(host: "two.example.com"))).AccountsToConfirm);
+        Assert.AreEqual(0, (await _service.UpdateProviderAsync(Mail())).AccountsToConfirm, "the confirmed settings are back");
+    }
+
     // ── Edits of the account ─────────────────────────────────────────
 
     [TestMethod]

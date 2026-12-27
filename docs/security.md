@@ -266,6 +266,12 @@ Members must still look at what they confirm: the server name on the account for
 page is the server that gets their password. And they must trust everyone with access to the host.
 That person can read and change the data directory, and the console cannot protect against that.
 
+**Members must still trust instance administrators.** A user record from before authority binding
+takes the authority of its next sign-in. Until that sign-in, an instance administrator who points the
+sign-in provider at an issuer that they control, and who knows the user's subject, can sign in as that
+user and then confirm a provider change as the owner. See
+[#159](https://github.com/MarimerLLC/adjutant/issues/159).
+
 Every console page and every `/admin/*` endpoint asks one component (`ConsoleAccess`) about the
 actor. It reads the role and the enabled state from the user store on each call, so a change applies
 at once.
@@ -399,7 +405,7 @@ confirmed, and stops the account when the record no longer has them.
   none: they cannot send the credentials of an account to another place.
 - **When the owner confirms.** Choosing a record on the account form confirms the settings that the
   form shows. After a later change, **My accounts** shows **Review change**, which lists the old and
-  the new values. The server refuses a confirmation when the record changed again after the page
+  the new values. It shows a host name in its ASCII form, so look-alike letters stand out. The server refuses a confirmation when the record changed again after the page
   loaded. Saving another edit of the account does not confirm anything.
 - **Until then** the account has the status `providerChanged`. The registry loads it without provider
   settings, closes its open connections and drops its in-memory tokens. No tool can use it, and nobody
@@ -407,7 +413,8 @@ confirmed, and stops the account when the record no longer has them.
   with no confirmation.
 - **Who confirms.** Only the owner. The console shows an administrator that another user's account
   waits, but gives them no way to confirm it. An administrator who saves a record confirms it for
-  their own accounts at the same time. The admin token owns no accounts, so it confirms nothing.
+  their own accounts at the same time, except for an account that already waited: that one still
+  needs a review. The admin token owns no accounts, so it confirms nothing.
 - **Upgrade.** The first start of a version with this check confirms the records as they are at that
   moment, once. See [Configuration](configuration.md#provider-records).
 

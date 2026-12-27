@@ -59,7 +59,14 @@
                 @* The owner accepts these values with the choice, so show them. *@
                 @foreach (var (key, value) in EffectiveProviderConfig.RecordSettings(selected))
                 {
-                    <div class="text-break">@key: <code>@value</code></div>
+                    <div class="text-break">
+                        @key: <code>@value</code>
+                        @if (EffectiveProviderConfig.IsHostKey(selected.Type, key) && !value.All(char.IsAscii) &&
+                             EffectiveProviderConfig.DisplayHost(value) is { } host)
+                        {
+                            <span>(host: <code>@host</code>)</span>
+                        }
+                    </div>
                 }
             </div>
         }

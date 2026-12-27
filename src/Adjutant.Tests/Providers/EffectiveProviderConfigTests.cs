@@ -97,6 +97,20 @@ public class EffectiveProviderConfigTests
     }
 
     [TestMethod]
+    [DataRow("imap.example.com", "imap.example.com")]
+    [DataRow("imap.example.com:993", "imap.example.com")]
+    [DataRow("https://dav.example.com/a", "dav.example.com")]
+    [DataRow("not a host", null)]
+    public void DisplayHost_KeepsAnAsciiHost(string value, string? expected) =>
+        Assert.AreEqual(expected, EffectiveProviderConfig.DisplayHost(value));
+
+    [TestMethod]
+    [DataRow("\u0456map.example.com")]
+    [DataRow("https://\u0456map.example.com/dav")]
+    public void DisplayHost_ShowsLookAlikeLettersAsPunycode(string value) =>
+        StringAssert.StartsWith(EffectiveProviderConfig.DisplayHost(value), "xn--");
+
+    [TestMethod]
     public void UnknownAccountKeys_AreLeftOut()
     {
         var record = Record("imap", new() { ["imapHost"] = "imap.example.com", ["smtpHost"] = "smtp.example.com" });
