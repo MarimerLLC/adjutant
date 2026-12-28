@@ -488,7 +488,8 @@ part and returns:
 Pass the returned `attachmentId` in a subsequent `send_email` call. Entries
 are **single-use** (the server consumes the bytes on send) and expire **15
 minutes** after upload. Per-upload limit: **10 MB**. Server-wide cap on the
-live attachment store: **100 MB**.
+live attachment store: **100 MB**. These are defaults; see
+[Attachment Limits](configuration.md#attachment-limits) to change them.
 
 Storage is in-process memory only — no disk, no PVC. Pod restart drops any
 unsent uploads; the agent should re-upload on retry.

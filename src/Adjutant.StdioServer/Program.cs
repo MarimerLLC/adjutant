@@ -1,4 +1,5 @@
 using Adjutant.Core.Configuration;
+using Adjutant.Core.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -111,6 +112,8 @@ public class Program
                 // Configure Adjutant settings
                 services.Configure<AdjutantConfiguration>(
                     context.Configuration.GetSection("Adjutant"));
+                services.Configure<AttachmentStoreOptions>(
+                    context.Configuration.GetSection(AttachmentStoreOptions.SectionName));
 
                 // Add Adjutant core services (providers, tools, account registry)
                 services.AddAdjutantCore();

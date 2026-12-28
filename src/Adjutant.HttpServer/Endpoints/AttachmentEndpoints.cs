@@ -1,5 +1,7 @@
 using Adjutant.Core.Services;
 using Adjutant.HttpServer.Security;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
 
 namespace Adjutant.HttpServer.Endpoints;
 
@@ -73,6 +75,7 @@ public static class AttachmentEndpoints
         AttachmentLinkStore links,
         HttpMcpCallerContextAccessor callers,
         IAttachmentStore store,
+        IOptions<AttachmentStoreOptions> storeOptions,
         ILogger<InMemoryAttachmentStore> logger,
         CancellationToken cancellationToken)
     {
@@ -82,7 +85,7 @@ public static class AttachmentEndpoints
         if (!await AttachmentLinkCredentials.StillValidAsync(link.Caller, request.HttpContext.RequestServices, cancellationToken))
             return LinkNotFound();
 
-        return await callers.RunAsAsync(link.Caller, () => UploadAsync(request, store, logger, cancellationToken));
+        return await callers.RunAsAsync(link.Caller, () => UploadAsync(request, store, storeOptions, logger, cancellationToken));
     }
 
     private static async Task<IResult> DownloadByLinkAsync(
@@ -152,6 +155,7 @@ public static class AttachmentEndpoints
     private static async Task<IResult> UploadAsync(
         HttpRequest request,
         IAttachmentStore store,
+        IOptions<AttachmentStoreOptions> storeOptions,
         ILogger<InMemoryAttachmentStore> logger,
         CancellationToken cancellationToken)
     {
@@ -163,10 +167,11 @@ public static class AttachmentEndpoints
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
+        var maxBytes = storeOptions.Value.MaxBytesPerAttachment;
         IFormCollection form;
         try
         {
-            form = await request.ReadFormAsync(cancellationToken);
+            form = await request.ReadFormAsync(AllowBodyFor(request, maxBytes), cancellationToken);
         }
         catch (Exception ex)
         {
@@ -199,7 +204,7 @@ public static class AttachmentEndpoints
             {
                 AttachmentPutResult.TooLarge => Results.Problem(
                     title: "Attachment too large",
-                    detail: "Each upload must be 10 MB or less.",
+                    detail: $"Each upload must be {maxBytes:N0} bytes or less.",
                     statusCode: StatusCodes.Status413PayloadTooLarge),
                 // 413, not 507 or 429: the limit is this caller's own share, and the server itself
                 // still has room. HTTP clients and resilience handlers retry 429 and 5xx on their
@@ -219,6 +224,26 @@ public static class AttachmentEndpoints
         return Results.Created(
             $"/attachments/{stored.Id}",
             new UploadResponse(stored.Id, stored.Name, stored.ContentType, bytes.Length, stored.ExpiresAt));
+    }
+
+    /// <summary>
+    /// Raises the server's default body limits (Kestrel: about 28.6 MB, multipart: 128 MB) when a
+    /// file of the largest allowed size needs more. It never lowers them, so a file that is only a
+    /// little too large still gets the store's own error.
+    /// </summary>
+    private static FormOptions AllowBodyFor(HttpRequest request, long maxBytes)
+    {
+        // Room for the multipart boundaries and part headers around the file.
+        var needed = maxBytes + 64 * 1024;
+        if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body
+            && body.MaxRequestBodySize < needed)
+        {
+            body.MaxRequestBodySize = needed;
+        }
+
+        var form = new FormOptions();
+        form.MultipartBodyLengthLimit = Math.Max(form.MultipartBodyLengthLimit, needed);
+        return form;
     }
 
     public sealed record UploadResponse(

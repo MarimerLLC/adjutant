@@ -79,10 +79,25 @@ public sealed class StoredAttachment
     public required DateTimeOffset ExpiresAt { get; init; }
 }
 
+/// <summary>
+/// Limits of the attachment store. The store is in memory, so they bound the memory that clients
+/// can make the server hold. Read once at startup. The environment-variable form is
+/// ADJUTANT_Adjutant__Attachments__MaxBytesPerAttachment.
+/// </summary>
 public sealed class AttachmentStoreOptions
 {
+    /// <summary>The configuration section that both servers bind to this class.</summary>
+    public const string SectionName = "Adjutant:Attachments";
+
     public int MaxBytesPerAttachment { get; set; } = 10 * 1024 * 1024;
     public long MaxTotalBytes { get; set; } = 100L * 1024 * 1024;
     public long MaxBytesPerOwner { get; set; } = 50L * 1024 * 1024;
     public TimeSpan Ttl { get; set; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Whether a file of the largest allowed size fits in its owner's share and in the store.</summary>
+    internal bool IsValid() =>
+        MaxBytesPerAttachment > 0
+        && MaxBytesPerOwner >= MaxBytesPerAttachment
+        && MaxTotalBytes >= MaxBytesPerAttachment
+        && Ttl > TimeSpan.Zero;
 }

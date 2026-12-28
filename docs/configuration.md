@@ -1175,6 +1175,41 @@ export ADJUTANT_Adjutant__Drafts__MarkerName="Assistant"
 
 The default is `Adjutant`. An empty value turns the marker off.
 
+### Attachment Limits
+
+Uploaded files, and files that `get_email_attachment` fetches in `stash` mode, stay in the server's
+memory until they are sent, deleted or expired. These limits bound that memory:
+
+| Setting | Default | Limits |
+|---|---|---|
+| `MaxBytesPerAttachment` | `10485760` (10 MB) | One file |
+| `MaxBytesPerOwner` | `52428800` (50 MB) | All files of one user |
+| `MaxTotalBytes` | `104857600` (100 MB) | All files on the server |
+| `Ttl` | `00:15:00` | How long a file is kept (`hh:mm:ss`) |
+
+```json
+{
+  "Adjutant": {
+    "Attachments": {
+      "MaxBytesPerAttachment": 26214400
+    }
+  }
+}
+```
+
+```bash
+export ADJUTANT_Adjutant__Attachments__MaxBytesPerAttachment=26214400
+```
+
+- Sizes are in bytes. The server reads the limits at startup, so a change needs a restart.
+- `MaxBytesPerOwner` and `MaxTotalBytes` must be at least `MaxBytesPerAttachment`. Otherwise the
+  server does not start.
+- `MaxTotalBytes` covers stored files only. The server needs more memory while it receives, fetches
+  or sends one.
+- A reverse proxy in front of the server can have its own limit on the size of an upload.
+- These limits do not change the 1 MB limit of `inline` mode, the 25 MB limit per sent message, or
+  the 3 MB limit per attachment on Microsoft 365 and Outlook.com.
+
 ### Private Network Hosts
 
 Adjutant connects only to public addresses by default. This applies to the CalDAV/CardDAV, ICS,

@@ -173,9 +173,10 @@ fix it. An account that belongs to another user still gives the same "not found"
 unknown account.
 
 Files in the attachment cache belong to the caller who uploaded or fetched them. A fetched file
-also requires current access to its source account. Owned attachments have a 50 MiB limit per user
-and share the 100 MiB server limit. Setting `Adjutant:Mcp:RequireApiKey` to `false` permits anonymous
-access to the legacy shared scope and to attachments staged without an owner.
+also requires current access to its source account. By default, owned attachments have a 50 MiB
+limit per user and share the 100 MiB server limit
+([Attachment Limits](configuration.md#attachment-limits)). Setting `Adjutant:Mcp:RequireApiKey` to
+`false` permits anonymous access to the legacy shared scope and to attachments staged without an owner.
 
 ### Admin Console Sign-In
 

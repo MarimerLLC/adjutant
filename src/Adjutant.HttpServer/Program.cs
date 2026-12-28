@@ -115,6 +115,8 @@ public class Program
         // Configure Adjutant settings
         builder.Services.Configure<AdjutantConfiguration>(
             builder.Configuration.GetSection("Adjutant"));
+        builder.Services.Configure<AttachmentStoreOptions>(
+            builder.Configuration.GetSection(AttachmentStoreOptions.SectionName));
 
         // Admin console sign-in settings. Bound from a top-level section rather than from under
         // Adjutant so the server's own identity settings stay separate from the mailbox

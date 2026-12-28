@@ -143,7 +143,7 @@ fails.
 | Total decoded payload per outbound message | 25 MB | This server |
 | Per-attachment cap | 3 MB (M365 / Outlook.com), 25 MB (Google) | Upstream provider |
 | Inline mode (`get_email_attachment mode="inline"`) | 1 MB | This server |
-| Server store per-item | Configurable (admin) | This server |
+| Server store per-item | 10 MB by default, configurable (admin) | This server |
 
 Exceeding the total or per-attachment caps results in `McpException`
 with a descriptive message — surface it to the user; don't retry blindly.
@@ -152,7 +152,7 @@ with a descriptive message — surface it to the user; don't retry blindly.
 
 - **Stash IDs are single-use** for sending; consume them by passing to
   `send_email`. Re-stash if needed.
-- **IDs expire** (server-configurable, default minutes-to-hours). Treat
+- **IDs expire** (after 15 minutes by default, server-configurable). Treat
   them as transient — get-and-use within the same conversation turn
   when possible.
 - **Don't put bytes in tool responses unnecessarily.** Prefer `stash`
