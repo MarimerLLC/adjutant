@@ -64,7 +64,7 @@ public sealed class BulkMoveEmailsTool(
                     var newEmailId = await provider.MoveEmailAsync(item.AccountId, item.EmailId, destination, cancellationToken);
                     return new BulkResultItem(item.EmailId, item.AccountId, true, null, newEmailId);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested) // a cancelled call ends, it has no failed items
                 {
                     logger.LogError(ex, "Error moving email {EmailId} in account {AccountId}", item.EmailId, item.AccountId);
                     return new BulkResultItem(item.EmailId, item.AccountId, false, ToolGuard.DescribeItemFailure("move email", ex));

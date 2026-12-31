@@ -62,7 +62,7 @@ public sealed class BulkMarkEmailsAsReadTool(
                     await provider.MarkEmailAsReadAsync(item.AccountId, item.EmailId, isRead, cancellationToken);
                     return new BulkResultItem(item.EmailId, item.AccountId, true, null);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested) // a cancelled call ends, it has no failed items
                 {
                     logger.LogError(ex, "Error marking email {EmailId} in account {AccountId}", item.EmailId, item.AccountId);
                     return new BulkResultItem(item.EmailId, item.AccountId, false, ToolGuard.DescribeItemFailure("mark email", ex));

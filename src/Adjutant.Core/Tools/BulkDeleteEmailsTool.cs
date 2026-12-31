@@ -61,7 +61,7 @@ public sealed class BulkDeleteEmailsTool(
                     await provider.DeleteEmailAsync(item.AccountId, item.EmailId, cancellationToken);
                     return new BulkResultItem(item.EmailId, item.AccountId, true, null);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested) // a cancelled call ends, it has no failed items
                 {
                     logger.LogError(ex, "Error deleting email {EmailId} in account {AccountId}", item.EmailId, item.AccountId);
                     return new BulkResultItem(item.EmailId, item.AccountId, false, ToolGuard.DescribeItemFailure("delete email", ex));

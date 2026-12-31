@@ -50,7 +50,9 @@ public class ToolCancellationTests
     }
 
     [TestMethod]
-    public async Task BulkDelete_AStuckBatch_DoesNotHoldUpAnother_AndCanBeCancelled()
+    [DataRow(10)]
+    [DataRow(15)]
+    public async Task BulkDelete_AStuckBatch_DoesNotHoldUpAnother_AndCanBeCancelled(int size)
     {
         using var cts = new CancellationTokenSource();
         var provider = new IProviderServiceCreateExpectations();
@@ -60,8 +62,8 @@ public class ToolCancellationTests
         var (registry, factory) = Services(provider, calls: 11, lookups: 2);
         var tool = new BulkDeleteEmailsTool(registry, factory, NullLogger<BulkDeleteEmailsTool>.Instance);
 
-        // Ten items fill every slot of the first batch; five more wait for one.
-        var stuck = tool.BulkDeleteEmails(Items("stuck", 15), cts.Token);
+        // Ten items fill every slot of the first batch; any more wait for one.
+        var stuck = tool.BulkDeleteEmails(Items("stuck", size), cts.Token);
         await tool.BulkDeleteEmails(Items("ok", 1)).WaitAsync(TimeSpan.FromSeconds(30));
         Assert.IsFalse(stuck.IsCompleted);
 
