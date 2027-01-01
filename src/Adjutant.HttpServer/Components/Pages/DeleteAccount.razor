@@ -78,7 +78,7 @@ else if (_account is not null)
         <p>The server will also remove this account's on-disk credentials. Use a new account ID if another person connects this provider.</p>
     }
 
-    <div class="d-flex gap-2">
+    <div class="form-actions">
         <button class="btn btn-danger" @onclick="HandleDelete" disabled="@_deleting">
             @if (_deleting)
             {

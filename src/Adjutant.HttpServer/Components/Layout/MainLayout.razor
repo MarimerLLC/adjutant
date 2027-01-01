@@ -1,9 +1,15 @@
 @inherits LayoutComponentBase
 
-<div class="d-flex vh-100">
+<div class="admin-shell">
+    <header class="admin-topbar">
+        <button type="button" class="admin-icon-button" popovertarget="admin-nav" aria-label="Open menu">
+            <i class="bi bi-list" aria-hidden="true"></i>
+        </button>
+        <a href="/admin/ui" class="admin-topbar-brand"><i class="bi bi-calendar3" aria-hidden="true"></i> Adjutant</a>
+    </header>
     <NavMenu />
-    <main class="flex-grow-1 overflow-auto">
-        <div class="container-fluid py-4 px-4">
+    <main class="admin-main">
+        <div class="admin-content">
             @Body
         </div>
     </main>

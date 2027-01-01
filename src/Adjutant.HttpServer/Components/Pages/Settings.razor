@@ -67,9 +67,8 @@
 
         <div class="mb-3">
             <label class="form-label">Redirect URI to register with @AdminOidc.DisplayName(_scheme, AdminAuth.CurrentValue)</label>
-            <div class="input-group">
-                <input class="form-control font-monospace" readonly value="@RedirectUri" />
-            </div>
+            <div class="copy-value" role="textbox" aria-readonly="true" aria-label="Redirect URI" tabindex="0"
+                 onfocus="getSelection().selectAllChildren(this)">@RedirectUri</div>
             <div class="form-text">
                 Paste this into the provider's authorized redirect URIs. It must match exactly,
                 including the scheme and any trailing path.
@@ -113,15 +112,17 @@
             </div>
         }
 
-        <button class="btn btn-primary" @onclick="SaveProviderAsync" disabled="@_busy">
-            <i class="bi bi-save me-1"></i>Save provider
-        </button>
-        @if (AdminAuth.CurrentValue.GetProvider(_scheme)?.IsConfigured == true)
-        {
-            <button class="btn btn-outline-danger ms-2" @onclick="RemoveProviderAsync" disabled="@_busy">
-                <i class="bi bi-trash me-1"></i>Remove
+        <div class="form-actions">
+            <button class="btn btn-primary" @onclick="SaveProviderAsync" disabled="@_busy">
+                <i class="bi bi-save me-1"></i>Save provider
             </button>
-        }
+            @if (AdminAuth.CurrentValue.GetProvider(_scheme)?.IsConfigured == true)
+            {
+                <button class="btn btn-outline-danger" @onclick="RemoveProviderAsync" disabled="@_busy">
+                    <i class="bi bi-trash me-1"></i>Remove
+                </button>
+            }
+        </div>
     </div>
 </div>
 
@@ -145,7 +146,7 @@
             sign-in with a provider.
             Currently <strong>@(AdminAuth.CurrentValue.IsTokenLoginAllowed(AdminUsers) ? "enabled" : "disabled")</strong>.
         </p>
-        <div class="btn-group">
+        <div class="btn-group btn-group-fill">
             <button class="btn @(AdminAuth.CurrentValue.AllowTokenLogin is null ? "btn-primary" : "btn-outline-primary")"
                     @onclick="() => SetTokenLoginAsync(null)" disabled="@_busy">Automatic</button>
             <button class="btn @(AdminAuth.CurrentValue.AllowTokenLogin == true ? "btn-primary" : "btn-outline-primary")"

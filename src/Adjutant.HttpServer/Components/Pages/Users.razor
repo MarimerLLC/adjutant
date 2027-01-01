@@ -35,7 +35,7 @@
 <div class="card mb-4">
     <div class="card-header"><i class="bi bi-person-plus me-1"></i>Add a user</div>
     <div class="card-body">
-        <div class="input-group" style="max-width: 460px;">
+        <div class="input-group input-group-stack" style="max-width: 460px;">
             <input class="form-control" @bind="_newEntry" placeholder="someone@example.com or @@example.com" />
             <button class="btn btn-outline-primary" @onclick="AddAsync" disabled="@_busy">
                 <i class="bi bi-plus-lg me-1"></i>Add
@@ -63,7 +63,7 @@
         }
         else
         {
-            <table class="table table-sm align-middle">
+            <table role="table" class="table table-sm align-middle table-cards">
                 <thead>
                     <tr>
                         <th>User</th>
@@ -73,12 +73,12 @@
                         <th></th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     @foreach (var row in _rows)
                     {
-                        <tr class="@(row.Enabled ? "" : "opacity-50")">
-                            <td>
-                                <span class="font-monospace">@row.Email</span>
+                        <tr role="row" class="@(row.Enabled ? "" : "opacity-50")">
+                            <td role="cell" class="cell-title">
+                                <span class="font-monospace text-break">@row.Email</span>
                                 @if (row.IsDomain)
                                 {
                                     <span class="badge text-bg-secondary ms-2">whole domain</span>
@@ -92,7 +92,7 @@
                                     <div class="text-muted small font-monospace" title="The ID that the audit log uses for this user">@row.AuditId</div>
                                 }
                             </td>
-                            <td>
+                            <td role="cell" data-label="Role" class="@(row.IsDomain ? "cell-empty" : null)">
                                 @if (!row.IsDomain)
                                 {
                                     <select class="form-select form-select-sm w-auto" value="@row.Role"
@@ -102,7 +102,7 @@
                                     </select>
                                 }
                             </td>
-                            <td>
+                            <td role="cell" data-label="Status" class="@(row.IsDomain ? "cell-empty" : null)">
                                 @if (!row.IsDomain)
                                 {
                                     @if (row.Enabled)
@@ -115,7 +115,7 @@
                                     }
                                 }
                             </td>
-                            <td class="small text-muted">
+                            <td role="cell" data-label="Sign-in" class="small text-muted @(row.IsDomain ? "cell-empty" : null)">
                                 @if (row.Record is { HasSignedIn: true } record)
                                 {
                                     <text>last @record.LastSeenUtc.LocalDateTime.ToString("g") via @record.Provider</text>
@@ -125,7 +125,7 @@
                                     <text>never signed in</text>
                                 }
                             </td>
-                            <td class="text-end text-nowrap">
+                            <td role="cell" class="cell-actions">
                                 @if (!row.IsDomain)
                                 {
                                     <button class="btn btn-sm btn-outline-secondary me-1"

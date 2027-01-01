@@ -44,7 +44,7 @@ else if (_account is not null && _record is not null)
 
         @if (_changes.Count > 0)
         {
-            <table class="table align-middle">
+            <table role="table" class="table align-middle table-cards">
                 <thead>
                     <tr>
                         <th>Setting</th>
@@ -52,13 +52,13 @@ else if (_account is not null && _record is not null)
                         <th>Now</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     @foreach (var change in _changes)
                     {
-                        <tr>
-                            <td><code>@change.Key</code></td>
-                            <td class="text-break">@Value(change.Key, change.Confirmed)</td>
-                            <td class="text-break">@Value(change.Key, change.Current)</td>
+                        <tr role="row">
+                            <td role="cell" class="cell-title"><code>@change.Key</code></td>
+                            <td role="cell" data-label="@(_account.ConfirmedProvider is null ? "Confirmed before" : "You confirmed")" class="text-break">@Value(change.Key, change.Confirmed)</td>
+                            <td role="cell" data-label="Now" class="text-break fw-semibold">@Value(change.Key, change.Current)</td>
                         </tr>
                     }
                 </tbody>
@@ -82,7 +82,7 @@ else if (_account is not null && _record is not null)
             If you do not know why the settings changed, ask your administrator first.
         </div>
 
-        <div class="d-flex flex-wrap gap-2">
+        <div class="form-actions">
             <button class="btn btn-primary" @onclick="ConfirmAsync" disabled="@_busy">
                 <i class="bi bi-check-circle me-1"></i>Confirm the new settings
             </button>

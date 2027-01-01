@@ -50,7 +50,7 @@ else if (_rows.Count == 0)
 }
 else
 {
-    <table class="table table-sm align-middle">
+    <table role="table" class="table table-sm align-middle table-cards">
         <thead>
             <tr>
                 <th>Account</th>
@@ -61,13 +61,13 @@ else
                 <th></th>
             </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
             @foreach (var row in _rows)
             {
                 var account = row.Account;
-                <tr>
-                    <td class="font-monospace">@account.Id</td>
-                    <td class="small">
+                <tr role="row">
+                    <td role="cell" class="cell-title font-monospace">@account.Id</td>
+                    <td role="cell" data-label="Owner" class="small">
                         @if (account.Owner is null)
                         {
                             <span class="badge text-bg-warning">legacy (no owner)</span>
@@ -100,14 +100,14 @@ else
                             }
                         }
                     </td>
-                    <td class="small">
+                    <td role="cell" data-label="Provider" class="small">
                         <span class="badge bg-info text-dark">@account.Provider</span>
                         @if (account.ProviderId is not null)
                         {
                             <span class="text-muted ms-1">@account.ProviderId</span>
                         }
                     </td>
-                    <td class="small">
+                    <td role="cell" data-label="Status" class="small">
                         @switch (row.Status)
                         {
                             case AccountInactiveReason.AdminDisabled:
@@ -130,12 +130,12 @@ else
                                 break;
                         }
                     </td>
-                    <td class="small">@(row.SignedIn ? "yes" : "no")</td>
-                    <td class="text-end text-nowrap">
+                    <td role="cell" data-label="Signed in" class="small">@(row.SignedIn ? "yes" : "no")</td>
+                    <td role="cell" class="cell-actions">
                         @if (row.Access == ConsoleAccountAccess.Full)
                         {
                             <a class="btn btn-sm btn-outline-secondary me-1" href="/admin/ui/accounts/@account.Id/edit" title="Edit">
-                                <i class="bi bi-pencil"></i>
+                                <i class="bi bi-pencil"></i><span class="action-label">Edit</span>
                             </a>
                         }
                         @if (account.Owner is null && _assignFor != account.Id)
@@ -155,7 +155,7 @@ else
                             </button>
                         }
                         <a class="btn btn-sm btn-outline-danger" href="/admin/ui/accounts/@account.Id/delete" title="Delete">
-                            <i class="bi bi-trash"></i>
+                            <i class="bi bi-trash"></i><span class="action-label">Delete</span>
                         </a>
                     </td>
                 </tr>

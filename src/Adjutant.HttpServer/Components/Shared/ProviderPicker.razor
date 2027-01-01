@@ -1,16 +1,17 @@
-<div class="row g-3">
+<div class="row g-2 g-sm-3">
     @foreach (var provider in Providers)
     {
         <div class="col-sm-6 col-md-4">
-            <div class="card provider-card h-100 @(SelectedProvider == provider.Id ? "border-primary selected" : "")"
-                 @onclick="() => SelectProvider(provider.Id)"
-                 role="button">
-                <div class="card-body text-center">
-                    <i class="bi @provider.Icon fs-1 mb-2 d-block"></i>
-                    <h6 class="card-title mb-1">@provider.Name</h6>
-                    <p class="card-text text-muted small mb-0">@provider.Description</p>
+            <button type="button" class="card provider-card w-100 h-100 @(SelectedProvider == provider.Id ? "border-primary selected" : "")"
+                 @onclick="() => SelectProvider(provider.Id)">
+                <div class="card-body">
+                    <i class="bi @provider.Icon" aria-hidden="true"></i>
+                    <div>
+                        <h6 class="card-title mb-1">@provider.Name</h6>
+                        <p class="card-text text-muted small mb-0">@provider.Description</p>
+                    </div>
                 </div>
-            </div>
+            </button>
         </div>
     }
 </div>

@@ -16,7 +16,7 @@
 
 <PageTitle>My accounts - Adjutant</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="page-header">
     <h1 class="mb-0">
         <i class="bi bi-speedometer2 me-2"></i>My accounts
     </h1>
@@ -76,7 +76,7 @@ else
     <div class="row">
         @foreach (var item in _accounts)
         {
-            <div class="col-lg-6 col-xl-4">
+            <div class="col-md-6 col-xl-4">
                 <AccountCard Account="item.Account"
                              IsLegacy="item.Account.Owner is null"
                              IsAuthenticated="item.IsAuthenticated"

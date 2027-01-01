@@ -1,4 +1,444 @@
-/* Adjutant Admin UI Styles */
+/* Adjutant Admin UI Styles. Base styles are for a phone; wider layouts are added by the queries. */
+
+/* Shell: a top bar and a drawer, or from 992px a fixed sidebar */
+.admin-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 3.5rem;
+    padding: env(safe-area-inset-top) 0.5rem 0;
+    background-color: #212529;
+}
+
+.admin-topbar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    color: #fff;
+    font-size: 1.125rem;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.admin-icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.375rem;
+    background: none;
+    color: #fff;
+    font-size: 1.5rem;
+}
+
+.admin-icon-button:focus-visible,
+.admin-topbar-brand:focus-visible,
+.admin-sidebar .nav-link:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: -2px;
+}
+
+.admin-sidebar {
+    flex-direction: column;
+    width: min(18.75rem, 85vw);
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: calc(1rem + env(safe-area-inset-top)) 1rem calc(1rem + env(safe-area-inset-bottom));
+    border: 0;
+    overflow-y: auto;
+    background-color: #212529;
+    color: #fff;
+}
+
+.admin-sidebar:popover-open {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+}
+
+.admin-sidebar::backdrop {
+    background-color: rgba(0, 0, 0, 0.5);
+}
+
+.admin-sidebar .nav-link {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+}
+
+.admin-sidebar-close {
+    position: absolute;
+    top: calc(0.75rem + env(safe-area-inset-top));
+    right: 0.5rem;
+    font-size: 1.125rem;
+}
+
+.admin-sidebar-muted {
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.admin-main {
+    min-width: 0;
+}
+
+/* Tables change layout by the width they have, not the width of the window */
+.admin-content {
+    container: admin-content / inline-size;
+    max-width: 82.5rem;
+    padding: 1.25rem max(1rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
+.admin-content h1 {
+    font-size: 1.5rem;
+}
+
+/* Navigation focuses the heading for screen readers; it is not a control */
+.admin-content h1:focus {
+    outline: none;
+}
+
+.admin-content > p,
+.admin-content .form-text {
+    max-width: 75ch;
+}
+
+@media (min-width: 992px) {
+    .admin-shell {
+        display: grid;
+        grid-template-columns: 15rem minmax(0, 1fr);
+        min-height: 100vh;
+    }
+
+    .admin-topbar,
+    .admin-sidebar-close {
+        display: none;
+    }
+
+    .admin-sidebar {
+        display: flex;
+        position: sticky;
+        top: 0;
+        inset-inline: auto;
+        width: auto;
+    }
+
+    .admin-content {
+        padding: 1.5rem;
+    }
+
+    .admin-content h1 {
+        font-size: 2rem;
+    }
+}
+
+.page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+}
+
+.page-header h1 {
+    margin: 0;
+}
+
+/* Bootstrap's yellow outline button has yellow text on white (1.6:1) */
+.btn-outline-warning {
+    --bs-btn-color: #7a5600;
+    --bs-btn-disabled-color: #7a5600;
+}
+
+/* Forms */
+.admin-form {
+    max-width: 60rem;
+}
+
+.form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.form-select.w-auto {
+    max-width: 100%;
+}
+
+/* A value to copy: shows all of it, and one tap selects all of it */
+.copy-value {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    background-color: var(--bs-tertiary-bg);
+    font-family: var(--bs-font-monospace);
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+
+@media (max-width: 575.98px) {
+    .form-actions > .btn,
+    .btn-group-fill {
+        flex: 1 1 auto;
+    }
+
+    .btn-group-fill {
+        display: flex;
+    }
+
+    .btn-group-fill > .btn {
+        padding-inline: 0.5rem;
+    }
+
+    .nav-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
+
+    .nav-tabs .nav-link {
+        padding-inline: 0.625rem;
+        white-space: nowrap;
+    }
+
+    .input-group-stack {
+        display: grid;
+        gap: 0.5rem;
+    }
+
+    .input-group-stack > * {
+        width: 100% !important;
+        max-width: none !important;
+        margin: 0 !important;
+        border-radius: var(--bs-border-radius) !important;
+    }
+}
+
+/* Sign-in, claim and consent */
+.auth-page {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+}
+
+.auth-page > .card {
+    width: 100%;
+}
+
+/* Tables as lists of records when there is no room for the columns */
+.cell-actions {
+    text-align: end;
+}
+
+.cell-actions .btn {
+    white-space: nowrap;
+}
+
+.action-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+@container admin-content (min-width: 1100px) {
+    .cell-actions {
+        white-space: nowrap;
+    }
+}
+
+@container admin-content (max-width: 860px) {
+    .table-cards,
+    .table-cards > tbody,
+    .table-cards > tbody > tr,
+    .table-cards > tbody > tr > td {
+        display: block;
+    }
+
+    .table-cards > thead {
+        display: none;
+    }
+
+    .table-cards > tbody {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+        gap: 0.75rem;
+    }
+
+    .table-cards > tbody > tr {
+        display: flex;
+        flex-direction: column;
+        padding: 0.75rem 1rem;
+        border: 1px solid var(--bs-border-color);
+        border-radius: var(--bs-border-radius);
+    }
+
+    /* Inside a card, rows are separated by a line: no box in a box */
+    .card .table-cards > tbody {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+
+    .card .table-cards > tbody > tr {
+        padding: 1rem 0;
+        border-width: 0 0 1px;
+        border-radius: 0;
+    }
+
+    .card .table-cards > tbody > tr:first-child {
+        padding-top: 0;
+    }
+
+    .table-cards > tbody > tr > td {
+        position: relative;
+        padding: 0.25rem 0;
+        border: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .table-cards > tbody > tr > td[data-label] {
+        min-height: 2rem;
+        padding-left: 7rem;
+    }
+
+    .table-cards > tbody > tr > td[data-label]::before {
+        content: attr(data-label);
+        position: absolute;
+        left: 0;
+        color: var(--bs-secondary-color);
+        font-size: 0.875rem;
+        font-weight: 400;
+    }
+
+    .table-cards > tbody > tr > .cell-title {
+        font-size: 1rem;
+        font-weight: 500;
+    }
+
+    .table-cards > tbody > tr > .cell-empty {
+        display: none;
+    }
+
+    .table-cards > tbody > tr > .cell-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: auto;
+        padding-top: 0.75rem;
+        text-align: start;
+    }
+
+    /* A card has room for the text, so a mouse user does not need the tooltip either */
+    .table-cards .action-label {
+        position: static;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        clip-path: none;
+        margin-left: 0.375rem;
+    }
+
+    .table-cards .cell-actions > .btn {
+        flex: 1 1 auto;
+        margin: 0 !important;
+    }
+
+    .table-cards .input-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+    }
+
+    .table-cards .input-group > * {
+        width: 100%;
+        margin: 0 !important;
+        border-radius: var(--bs-border-radius) !important;
+    }
+
+    .table-cards .input-group > .form-select {
+        grid-column: 1 / -1;
+    }
+}
+
+/* One list column on a tablet: buttons keep a normal width */
+@container admin-content (min-width: 600px) and (max-width: 860px) {
+    .card .table-cards .cell-actions > .btn {
+        flex: 0 1 auto;
+        min-width: 10rem;
+    }
+}
+
+/* Labels next to the icons where a tooltip cannot be seen, and targets a finger can hit */
+@media (pointer: coarse), (max-width: 767.98px) {
+    .action-label {
+        position: static;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        clip-path: none;
+        margin-left: 0.375rem;
+    }
+
+    .action-group {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.5rem;
+        width: 100%;
+    }
+
+    .action-group > .btn:last-child:nth-child(odd),
+    .action-wide {
+        grid-column: 1 / -1;
+        flex-basis: 100%;
+    }
+
+    .action-group > .btn {
+        margin: 0 !important;
+        border-radius: var(--bs-border-radius) !important;
+        font-size: 0.875rem !important;
+    }
+
+    .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 2.75rem;
+        min-height: 2.75rem;
+    }
+
+    .btn-close {
+        padding: 1rem !important;
+    }
+
+    /* 1rem text also stops iOS from zooming in on a focused field */
+    .form-control,
+    .form-select {
+        min-height: 2.75rem;
+        font-size: 1rem;
+    }
+
+    .form-check {
+        min-height: 2.75rem;
+        padding-block: 0.625rem;
+    }
+
+    .nav-tabs .nav-link,
+    details > summary {
+        min-height: 2.75rem;
+        padding-block: 0.625rem;
+    }
+}
 
 .admin-sidebar .nav-link:hover,
 .admin-sidebar .nav-link.active {
@@ -13,21 +453,24 @@
 
 .device-code-display {
     font-family: 'Courier New', Courier, monospace;
-    font-size: 2rem;
+    font-size: clamp(1.375rem, 7vw, 2rem);
     font-weight: bold;
-    letter-spacing: 0.3em;
-    padding: 1rem 2rem;
+    letter-spacing: 0.15em;
+    max-width: 100%;
+    padding: 1rem;
     border: 2px dashed #6c757d;
     border-radius: 0.5rem;
     display: inline-block;
     background-color: #f8f9fa;
 }
 
-.pulse-animation {
-    animation: pulse 2s infinite;
+@media (prefers-reduced-motion: no-preference) {
+    .pulse-animation {
+        animation: pulse 2s infinite;
+    }
 }
 
-@@keyframes pulse {
+@keyframes pulse {
     0% { opacity: 1; }
     50% { opacity: 0.5; }
     100% { opacity: 1; }
@@ -47,10 +490,39 @@
     transition: border-color 0.2s, box-shadow 0.2s, transform 0.1s;
 }
 
-.provider-card:hover {
-    border-color: #0d6efd;
-    box-shadow: 0 0.25rem 0.5rem rgba(13, 110, 253, 0.15);
-    transform: translateY(-2px);
+/* One compact row per provider on a phone, a tile from 576px */
+.provider-card .card-body {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    width: 100%;
+    padding: 0.75rem 1rem;
+    text-align: start;
+}
+
+.provider-card .bi {
+    font-size: 1.5rem;
+}
+
+@media (min-width: 576px) {
+    .provider-card .card-body {
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: 1rem;
+        text-align: center;
+    }
+
+    .provider-card .bi {
+        font-size: 2.5rem;
+    }
+}
+
+@media (hover: hover) {
+    .provider-card:hover {
+        border-color: #0d6efd;
+        box-shadow: 0 0.25rem 0.5rem rgba(13, 110, 253, 0.15);
+        transform: translateY(-2px);
+    }
 }
 
 .provider-card.selected {

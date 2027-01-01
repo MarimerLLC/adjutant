@@ -59,7 +59,8 @@
             </p>
 
             <label class="form-label">Key</label>
-            <input class="form-control font-monospace mb-3" readonly value="@_newSecret" />
+            <div class="copy-value mb-3" role="textbox" aria-readonly="true" aria-label="Key" tabindex="0"
+                 onfocus="getSelection().selectAllChildren(this)">@_newSecret</div>
 
             <label class="form-label">Add it to a client</label>
             <ul class="nav nav-tabs mb-2">
@@ -83,7 +84,7 @@
 <div class="card mb-4">
     <div class="card-header"><i class="bi bi-plus-circle me-1"></i>Create a key</div>
     <div class="card-body">
-        <div class="input-group" style="max-width: 680px;">
+        <div class="input-group input-group-stack" style="max-width: 680px;">
             <input class="form-control" @bind="_newLabel"
                    placeholder="What will use this key? e.g. RockBot agent" />
             <select class="form-select" style="max-width: 160px;" @bind="_newLifetimeDays"
@@ -140,7 +141,7 @@
         else
         {
             var now = Time.GetUtcNow();
-            <table class="table table-sm align-middle">
+            <table role="table" class="table table-sm align-middle table-cards">
                 <thead>
                     <tr>
                         <th>Label</th>
@@ -155,21 +156,21 @@
                         <th></th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     @foreach (var key in _keys)
                     {
-                        <tr class="@(key.IsUsable(now) ? "" : "opacity-50")">
-                            <td>
+                        <tr role="row" class="@(key.IsUsable(now) ? "" : "opacity-50")">
+                            <td role="cell" class="cell-title">
                                 @key.Label
                                 <div class="text-muted small font-monospace">@key.Id</div>
                             </td>
                             @if (IsInstanceAdmin)
                             {
-                                <td class="small">@DescribeOwner(key)</td>
+                                <td role="cell" data-label="Owner" class="small">@DescribeOwner(key)</td>
                             }
-                            <td class="small">@(key.AllowedAccounts is { Count: > 0 } ids ? string.Join(", ", ids) : key.Owner is null ? "Legacy shared accounts" : "All available accounts")</td>
-                            <td class="small">@key.CreatedUtc.LocalDateTime.ToString("g")</td>
-                            <td class="small">
+                            <td role="cell" data-label="Accounts" class="small">@(key.AllowedAccounts is { Count: > 0 } ids ? string.Join(", ", ids) : key.Owner is null ? "Legacy shared accounts" : "All available accounts")</td>
+                            <td role="cell" data-label="Created" class="small">@key.CreatedUtc.LocalDateTime.ToString("g")</td>
+                            <td role="cell" data-label="Last used" class="small">
                                 @if (key.LastUsedUtc is null)
                                 {
                                     <span class="text-muted">never</span>
@@ -179,7 +180,7 @@
                                     @key.LastUsedUtc.Value.LocalDateTime.ToString("g")
                                 }
                             </td>
-                            <td class="small">
+                            <td role="cell" data-label="Expires" class="small">
                                 @if (key.ExpiresUtc is not { } expires)
                                 {
                                     <span class="text-muted">never</span>
@@ -197,7 +198,7 @@
                                     }
                                 }
                             </td>
-                            <td class="text-end">
+                            <td role="cell" class="cell-actions">
                                 @if (key.IsActive)
                                 {
                                     <button class="btn btn-sm btn-outline-danger"
@@ -259,7 +260,7 @@
         }
         else
         {
-            <table class="table table-sm align-middle">
+            <table role="table" class="table table-sm align-middle table-cards">
                 <thead>
                     <tr>
                         <th>App</th>
@@ -270,11 +271,11 @@
                         <th></th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     @foreach (var app in _apps)
                     {
-                        <tr>
-                            <td>
+                        <tr role="row">
+                            <td role="cell" class="cell-title">
                                 @app.Name
                                 @if (app.Publisher is not null)
                                 {
@@ -290,16 +291,16 @@
                                 }
                                 <div class="text-muted small font-monospace text-break">@app.ClientId</div>
                             </td>
-                            <td class="small">
+                            <td role="cell" data-label="Redirects to" class="small">
                                 @foreach (var host in app.RedirectHosts)
                                 {
                                     <div><code>@host</code></div>
                                 }
                             </td>
-                            <td class="small">@string.Join(", ", app.ApprovedBy)</td>
-                            <td class="small">@app.ConnectedUtc?.LocalDateTime.ToString("g")</td>
-                            <td class="small">@app.LastActiveUtc?.LocalDateTime.ToString("g")</td>
-                            <td class="text-end text-nowrap">
+                            <td role="cell" data-label="Approved by" class="small">@string.Join(", ", app.ApprovedBy)</td>
+                            <td role="cell" data-label="Connected" class="small">@app.ConnectedUtc?.LocalDateTime.ToString("g")</td>
+                            <td role="cell" data-label="Last active" class="small">@app.LastActiveUtc?.LocalDateTime.ToString("g")</td>
+                            <td role="cell" class="cell-actions">
                                 @if (_confirmDisconnect == app.ApplicationId)
                                 {
                                     <button class="btn btn-sm btn-danger me-1"
