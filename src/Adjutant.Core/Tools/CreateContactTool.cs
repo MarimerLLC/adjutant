@@ -49,12 +49,12 @@ public sealed class CreateContactTool(
         }
         else
         {
-            // Fall back to the first enabled account that actually permits the write, so a
-            // scoped-out account at the head of the list doesn't hijack the operation.
+            // Only accounts that permit the write are candidates, so a scoped-out account
+            // with a higher priority doesn't hijack the operation.
             var accounts = accountRegistry.GetEnabledAccounts();
             var candidates = ToolGuard.FilterByPermission(
                 accounts, Models.AccountPermission.ContactsWrite, logger, "create_contact");
-            var first = candidates.FirstOrDefault();
+            var first = ToolGuard.PickDefaultAccount(candidates);
             if (first == null)
                 throw new McpException("No enabled account permits create contact");
             account = first;

@@ -131,6 +131,31 @@ public class PermissionEnforcementTests
     }
 
     [TestMethod]
+    public async Task DeleteEvent_NoAccountGiven_SkipsHigherPriorityAccountThatCannotWrite()
+    {
+        AccountInfo[] accounts =
+        [
+            TestData.CreateAccount(id: "low"),
+            TestData.CreateAccount(id: "read-only", priority: 9,
+                permissions: AccountPermissions.None.With(AccountPermission.CalendarRead, true)),
+            TestData.CreateAccount(id: "high", priority: 5)
+        ];
+        var regExp = new IAccountRegistryCreateExpectations();
+        regExp.Setups.GetEnabledAccounts().ReturnValue(accounts);
+
+        var provExp = new IProviderServiceCreateExpectations();
+        provExp.Setups.DeleteEventAsync("high", "primary", "ev1", Arg.Any<CancellationToken>())
+            .ReturnValue(Task.CompletedTask);
+        var factExp = new IProviderServiceFactoryCreateExpectations();
+        factExp.Setups.GetProvider("microsoft365").ReturnValue(provExp.Instance());
+
+        var tool = new DeleteEventTool(regExp.Instance(), factExp.Instance(), NullLogger<DeleteEventTool>.Instance);
+        await tool.DeleteEvent("ev1");
+
+        provExp.Verify();
+    }
+
+    [TestMethod]
     public async Task SendEmail_SmartRouting_SkipsDomainMatchThatCannotSend()
     {
         // The domain match is read-only, so routing must fall through to an account that can send

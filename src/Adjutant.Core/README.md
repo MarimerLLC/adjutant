@@ -9,7 +9,6 @@ This is the core class library for the Adjutant server implementation, containin
 - `EmailMessage.cs` - Unified email message representation
 - `CalendarEvent.cs` - Unified calendar event representation
 - `CalendarInfo.cs` - Calendar metadata
-- `TimeSlot.cs` - Available time slot representation
 
 ### Services (`/Services`)
 - `IProviderService.cs` - Base interface for all provider services
@@ -18,9 +17,9 @@ This is the core class library for the Adjutant server implementation, containin
 - `IAccountRegistry.cs` - Account management interface
 
 ### Providers (`/Providers`)
-- `M365ProviderService.cs` - Microsoft 365 provider implementation (stub)
-- `GoogleProviderService.cs` - Google Workspace provider implementation (stub)
-- `OutlookComProviderService.cs` - Outlook.com provider implementation (stub)
+- `M365ProviderService.cs` - Microsoft 365 provider implementation
+- `GoogleProviderService.cs` - Google Workspace provider implementation
+- `OutlookComProviderService.cs` - Outlook.com provider implementation
 - `ProviderServiceFactory.cs` - Provider factory implementation
 - `AccountRegistry.cs` - Account registry implementation
 
@@ -45,46 +44,17 @@ This is the core class library for the Adjutant server implementation, containin
 - Smart routing based on email domains
 
 ### MCP Tool Implementation
-All tools implement the MCP protocol using:
-- `Tool` metadata with JSON schema
-- `InvokeAsync` for execution
-- `CallToolResult` for responses
-- Proper error handling with `IsError` flag
+Tools are classes with `[McpServerToolType]` whose methods have `[McpServerTool]`. They return JSON
+strings and report errors with `McpException`, which clients see as `isError: true`.
 
 ### Provider Pattern
 - Unified interface across all providers (M365, Google, Outlook.com)
 - Factory pattern for provider resolution
-- Stub implementations ready for actual provider integration
 
 ### Dependency Injection
 - Full DI support throughout
 - Easy registration with `AddAdjutantCore()`
 - Scoped and singleton services as appropriate
-
-## Status
-
-✅ **Completed**
-- Project structure
-- All models defined
-- Service interfaces defined
-- Provider stubs created
-- All 13 MCP tools implemented
-- Configuration system
-- DI registration
-
-⚠️ **Known Issues**
-The solution currently has compilation errors related to:
-1. `TextContentBlock.Type` is read-only in the MCP SDK
-2. `JsonElement` handling needs adjustment for null checks
-
-These are API compatibility issues with the ModelContextProtocol package that need to be resolved.
-
-🔨 **Next Steps**
-1. Fix TextContentBlock initialization (likely use object initializer or factory method)
-2. Fix JsonElement null comparison (use .ValueKind == JsonValueKind.Null/Undefined)
-3. Implement actual provider services (M365, Google, Outlook.com)
-4. Add unit tests
-5. Add integration tests with mock providers
 
 ## Usage
 
@@ -134,8 +104,8 @@ builder.ConfigureServices((context, services) =>
 Based on the multi-head architecture pattern:
 - **Adjutant.Core** - Shared business logic (this library)
 - **Adjutant.StdioServer** - Console app with stdio transport
-- **Adjutant.Web** - ASP.NET Core app with HTTP/SSE transport (future)
-- **Adjutant.Setup** - Interactive account setup tool (future)
+- **Adjutant.HttpServer** - ASP.NET Core app with HTTP transport and the admin console
+- **Adjutant.Cli** - Account setup tool
 
 ## Dependencies
 

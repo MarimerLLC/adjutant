@@ -246,11 +246,7 @@ The CLI updates the `appsettings.json` file with this structure:
           "clientSecret": "GOCSPX-xxxxxxxxxxxx"
         }
       }
-    ],
-    "Telemetry": {
-      "Enabled": true,
-      "MinimumLevel": "Information"
-    }
+    ]
   }
 }
 ```

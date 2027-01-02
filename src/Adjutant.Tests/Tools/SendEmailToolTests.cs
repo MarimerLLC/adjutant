@@ -81,6 +81,47 @@ public class SendEmailToolTests
     }
 
     [TestMethod]
+    // Several accounts match the recipient's domain.
+    [DataRow("to@shared.com", 1, 5, "second")]
+    [DataRow("to@shared.com", 5, 5, "first")]
+    // No account matches, so every account is a candidate.
+    [DataRow("to@elsewhere.com", 1, 5, "second")]
+    [DataRow("to@elsewhere.com", 0, 0, "first")]
+    public async Task SendEmail_NoAccountGiven_UsesHighestPriority(
+        string to, int firstPriority, int secondPriority, string expectedAccount)
+    {
+        AccountInfo[] accounts =
+        [
+            TestData.CreateAccount(id: "first", domains: ["shared.com"], priority: firstPriority),
+            TestData.CreateAccount(id: "second", domains: ["shared.com"], priority: secondPriority)
+        ];
+        var regExp = new IAccountRegistryCreateExpectations();
+        regExp.Setups.GetAccountsByDomain(Arg.Any<string>())
+            .Callback(domain => accounts.Where(a => a.Domains.Contains(domain)));
+        if (to.EndsWith("elsewhere.com"))
+            regExp.Setups.GetEnabledAccounts().ReturnValue(accounts);
+
+        var provExp = new IProviderServiceCreateExpectations();
+        provExp.Setups.SendEmailAsync(
+            expectedAccount, to, "Subject", "Body", Arg.Any<string>(),
+            Arg.Any<List<string>?>(), Arg.Any<IReadOnlyList<OutboundEmailAttachment>?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<List<string>?>(), Arg.Any<CancellationToken>())
+            .ReturnValue(Task.FromResult("msg-123"));
+
+        var factExp = new IProviderServiceFactoryCreateExpectations();
+        factExp.Setups.GetProvider("microsoft365").ReturnValue(provExp.Instance());
+
+        var tool = new SendEmailTool(regExp.Instance(), factExp.Instance(),
+            new TestAttachmentStore(), NullLogger<SendEmailTool>.Instance);
+
+        var doc = JsonDocument.Parse(await tool.SendEmail([to], "Subject", "Body"));
+
+        Assert.AreEqual(expectedAccount, doc.RootElement.GetProperty("accountUsed").GetString());
+        regExp.Verify();
+        provExp.Verify();
+    }
+
+    [TestMethod]
     public async Task SendEmail_EmptyToList_ThrowsMcpException()
     {
         var regExp = new IAccountRegistryCreateExpectations();

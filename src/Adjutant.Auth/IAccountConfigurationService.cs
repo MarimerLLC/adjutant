@@ -75,9 +75,4 @@ public interface IAccountConfigurationService
     /// without removing it from the config file.
     /// </summary>
     Task ClearCredentialsAsync(string accountId, string provider, CancellationToken ct = default);
-
-    /// <summary>
-    /// Checks whether an account with the given ID exists in the config file.
-    /// </summary>
-    Task<bool> AccountExistsAsync(string accountId, CancellationToken ct = default);
 }

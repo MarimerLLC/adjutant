@@ -71,8 +71,8 @@ strings:
 ## Always pass `accountId` explicitly
 
 Most tools accept `accountId` as optional. When you omit it, the server
-either targets the first configured account or uses smart routing — both
-can silently target the wrong account. Treat the `accountId` parameter as
+either targets the account with the highest configured priority or uses
+smart routing — both can silently target the wrong account. Treat the `accountId` parameter as
 effectively required for any tool that writes data
 (`send_email`, `create_event`, `create_contact`, `delete_email`, etc.).
 The draft tools (`create_draft`, `create_response_draft`, `update_draft`,
@@ -128,8 +128,10 @@ which will fail at the provider layer with a less helpful message.
 1. Extract domain from the first recipient (`to[0]` after `@`).
 2. Look up enabled accounts whose `domains` array contains that domain.
 3. If exactly one matches, send from it.
-4. If multiple match, the first one is used (deterministic but arbitrary).
-5. If none match, the first configured account is used as fallback.
+4. If multiple match, the one with the highest configured `Priority` is
+   used (the first configured one among equals).
+5. If none match, the same rule picks from all enabled accounts that may
+   send.
 
 This is convenient for casual replies but **unsafe for production
 workflows** — always pass `accountId` when correctness matters (e.g.

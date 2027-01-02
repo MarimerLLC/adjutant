@@ -979,17 +979,6 @@ public class M365ProviderService : IM365ProviderService
         };
     }
 
-    private static string? MapOnlineMeetingProvider(OnlineMeetingProviderType? provider)
-    {
-        return provider switch
-        {
-            OnlineMeetingProviderType.TeamsForBusiness => "teamsForBusiness",
-            OnlineMeetingProviderType.SkypeForBusiness => "skypeForBusiness",
-            OnlineMeetingProviderType.SkypeForConsumer => "skypeForConsumer",
-            _ => null
-        };
-    }
-
     private static string? FormatRecurrencePattern(PatternedRecurrence? recurrence)
     {
         if (recurrence?.Pattern == null)

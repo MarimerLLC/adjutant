@@ -101,7 +101,8 @@ public class AccountInfo
         ProviderHostPatterns is null || ProviderDefinition.MatchesAny(host, ProviderHostPatterns);
 
     /// <summary>
-    /// Priority for ambiguous routing decisions (higher = preferred)
+    /// Decides which account a tool uses when the caller names none and several qualify
+    /// (higher = preferred; among equals, the first configured one)
     /// </summary>
     public int Priority { get; init; } = 0;
     

@@ -31,7 +31,7 @@ public sealed class FindAvailableTimesTool(
         [Description("Last local date inclusive, yyyy-MM-dd. Defaults to six days after startDate.")] DateTime? endDate = null,
         [Description("Meeting duration in minutes (default 30).")] int durationMinutes = 30,
         [Description("Attendee email addresses to include in the free/busy check.")] List<string>? attendees = null,
-        [Description("Exchange account ID from list_accounts. Omit to use the first enabled Exchange account.")] string? accountId = null,
+        [Description("Exchange account ID from list_accounts. Omit to use the enabled Exchange account with the highest priority.")] string? accountId = null,
         [Description("Start of working hours in the requested timezone (0-23, default 9).")] int workDayStartHour = 9,
         [Description("End of working hours in the requested timezone (1-24, default 18).")] int workDayEndHour = 18,
         [Description("Maximum slots to return (default 20).")] int maxSlots = 20,
@@ -52,9 +52,9 @@ public sealed class FindAvailableTimesTool(
         else
         {
             // The default must honor the same CalendarRead permission as an explicit accountId.
-            account = accountRegistry.GetEnabledAccounts().FirstOrDefault(a =>
+            account = ToolGuard.PickDefaultAccount(accountRegistry.GetEnabledAccounts().Where(a =>
                 ExchangeEwsProviderService.IsExchangeAccountType(a.Provider) &&
-                AccountCapabilities.IsAllowed(a, AccountPermission.CalendarRead))
+                AccountCapabilities.IsAllowed(a, AccountPermission.CalendarRead)))
                 ?? throw new McpException("No enabled Exchange account with calendar read permission is configured. Add an account with provider 'exchange'.");
         }
 

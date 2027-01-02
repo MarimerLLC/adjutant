@@ -45,7 +45,7 @@ dotnet run --project src/Adjutant.StdioServer
 Or after building:
 
 ```bash
-dotnet src/Adjutant.StdioServer/bin/Debug/net9.0/Adjutant.StdioServer.dll
+dotnet src/Adjutant.StdioServer/bin/Debug/net10.0/Adjutant.StdioServer.dll
 ```
 
 ## Publishing

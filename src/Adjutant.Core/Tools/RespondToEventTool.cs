@@ -17,11 +17,11 @@ public sealed class RespondToEventTool(
     IProviderServiceFactory providerFactory,
     ILogger<RespondToEventTool> logger)
 {
-    [McpServerTool, Description("Accept, tentatively accept, or decline a calendar event invitation. Always pass accountId — without it, the first configured account is used which may be wrong. Obtain eventId and accountId from get_calendar_events or get_calendar_event_details before calling this tool.")]
+    [McpServerTool, Description("Accept, tentatively accept, or decline a calendar event invitation. Always pass accountId — without it, the account with the highest priority is used which may be wrong. Obtain eventId and accountId from get_calendar_events or get_calendar_event_details before calling this tool.")]
     public async Task<string> RespondToEvent(
         [Description("Event ID to respond to. Must be obtained from get_calendar_events or get_calendar_event_details.")] string eventId,
         [Description("Response: 'accept', 'tentative', or 'decline'")] string response,
-        [Description("Account ID that received the invitation. Always provide this — omitting it routes to the first account, which may not have the event.")] string? accountId = null,
+        [Description("Account ID that received the invitation. Always provide this — omitting it uses the account with the highest priority, which may not have the event.")] string? accountId = null,
         [Description("Calendar ID containing the event, or omit for default calendar")] string? calendarId = null,
         [Description("Optional message to include with the response")] string? comment = null,
         CancellationToken cancellationToken = default)
@@ -50,12 +50,12 @@ public sealed class RespondToEventTool(
         }
         else
         {
-            // Fall back to the first enabled account that actually permits the write, so a
-            // scoped-out account at the head of the list doesn't hijack the operation.
+            // Only accounts that permit the write are candidates, so a scoped-out account
+            // with a higher priority doesn't hijack the operation.
             var accounts = accountRegistry.GetEnabledAccounts();
             var candidates = ToolGuard.FilterByPermission(
                 accounts, Models.AccountPermission.CalendarWrite, logger, "respond_to_event");
-            var first = candidates.FirstOrDefault();
+            var first = ToolGuard.PickDefaultAccount(candidates);
             if (first == null)
                 throw new McpException("No enabled account permits respond to event");
             account = first;

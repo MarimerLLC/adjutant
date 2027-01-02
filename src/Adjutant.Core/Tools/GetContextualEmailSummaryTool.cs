@@ -11,8 +11,9 @@ using ModelContextProtocol.Server;
 namespace Adjutant.Core.Tools;
 
 /// <summary>
-/// MCP tool for getting contextual, clustered email summaries across all accounts
-/// with persona detection and account mismatch analysis
+/// MCP tool that groups recent emails of all accounts by keyword, profiles each account and
+/// lists emails that seem to belong to another account. Everything here is word and domain
+/// matching; no language model is involved.
 /// </summary>
 [McpServerToolType]
 public sealed partial class GetContextualEmailSummaryTool(
@@ -30,7 +31,7 @@ public sealed partial class GetContextualEmailSummaryTool(
     };
     
     // Common topic keywords for clustering
-    private static readonly Dictionary<string, string[]> TopicKeywords = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly (string Topic, Regex Pattern)[] BuiltInTopics = new Dictionary<string, string[]>
     {
         ["Meeting/Calendar"] = ["meeting", "calendar", "schedule", "invite", "call", "zoom", "teams", "agenda", "sync"],
         ["Project Updates"] = ["update", "status", "progress", "milestone", "sprint", "release", "deployment", "project"],
@@ -40,13 +41,13 @@ public sealed partial class GetContextualEmailSummaryTool(
         ["Support/Issues"] = ["issue", "bug", "problem", "error", "help", "support", "ticket", "incident"],
         ["Newsletters/Marketing"] = ["newsletter", "subscribe", "unsubscribe", "promotion", "offer", "marketing"],
         ["Social/Personal"] = ["birthday", "congratulations", "welcome", "farewell", "party", "lunch", "coffee"]
-    };
+    }.Select(topic => (topic.Key, KeywordPattern(topic.Value))).ToArray();
 
     [McpServerTool(Name = "get_contextual_email_summary"), 
-     Description("Get a contextual, topic-grouped summary of emails across all accounts with persona detection and account mismatch analysis. Returns clustered results showing which topics span which accounts, identifies emails that may have been sent to the wrong account, and provides context about which 'persona' senders are addressing.")]
+     Description("Get a summary of recent emails across all accounts, grouped by topic. Topics come from a fixed keyword list (meetings, project updates, action required, financial, HR, support, newsletters, social) and from the keywords you pass; emails are matched by whole words, not by meaning. Also lists emails whose sender or text points to another account's domain (accountMismatches), and the main topics and sender domains of each account (personaContexts).")]
     public async Task<string> GetContextualEmailSummary(
-        [Description("Topic keywords to focus on, comma-separated (e.g. 'invoice, budget'). If omitted, analyzes all recent emails across built-in topic categories.")] string? topics = null,
-        [Description("Number of emails to fetch per account for analysis (default 50)")] int countPerAccount = 50,
+        [Description("Topic keywords to focus on, comma-separated (e.g. 'invoice, budget'). Each one is searched for separately. If omitted, analyzes the most recent emails.")] string? topics = null,
+        [Description("Number of emails to fetch per account, and per keyword when topics is given (default 50)")] int countPerAccount = 50,
         [Description("If true, only analyze unread emails")] bool unreadOnly = false,
         [Description("If true, include a 150-character body preview for each sample email in the results")] bool includeBodyPreview = false,
         [Description("Maximum number of sample emails to include per topic cluster (default 5)")] int maxSamplesPerCluster = 5,
@@ -126,7 +127,7 @@ public sealed partial class GetContextualEmailSummaryTool(
         
         return topics
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
@@ -147,9 +148,19 @@ public sealed partial class GetContextualEmailSummaryTool(
                 // If we have search keywords, use search; otherwise get recent emails
                 if (searchKeywords.Count > 0)
                 {
-                    var query = string.Join(" OR ", searchKeywords);
-                    return await provider.SearchEmailsAsync(
-                        account.Id, query, countPerAccount, null, null, cancellationToken: cancellationToken);
+                    // One search per keyword: not every provider understands "a OR b".
+                    var found = new Dictionary<string, EmailMessage>();
+                    foreach (var keyword in searchKeywords)
+                    {
+                        foreach (var email in await provider.SearchEmailsAsync(
+                            account.Id, keyword, countPerAccount, null, null, cancellationToken: cancellationToken))
+                        {
+                            // Provider searches have no unread filter.
+                            if (!unreadOnly || !email.IsRead)
+                                found.TryAdd(email.Id, email);
+                        }
+                    }
+                    return found.Values;
                 }
                 else
                 {
@@ -213,11 +224,11 @@ public sealed partial class GetContextualEmailSummaryTool(
         var emailsAssigned = new HashSet<string>();
 
         // First, try to match against known topic patterns
-        foreach (var (topicName, keywords) in TopicKeywords)
+        foreach (var (topicName, pattern) in BuiltInTopics)
         {
             var matchingEmails = emails
                 .Where(e => !emailsAssigned.Contains(e.Id))
-                .Where(e => MatchesKeywords(e, keywords))
+                .Where(e => Matches(e, pattern))
                 .ToList();
 
             if (matchingEmails.Count > 0)
@@ -231,9 +242,10 @@ public sealed partial class GetContextualEmailSummaryTool(
         // If user provided custom search keywords, create clusters for those
         foreach (var keyword in searchKeywords)
         {
+            var pattern = KeywordPattern([keyword]);
             var matchingEmails = emails
                 .Where(e => !emailsAssigned.Contains(e.Id))
-                .Where(e => MatchesKeywords(e, new[] { keyword }))
+                .Where(e => Matches(e, pattern))
                 .ToList();
 
             if (matchingEmails.Count > 0)
@@ -261,10 +273,30 @@ public sealed partial class GetContextualEmailSummaryTool(
             .ToList();
     }
 
-    private static bool MatchesKeywords(EmailMessage email, string[] keywords)
+    private static bool Matches(EmailMessage email, Regex pattern) =>
+        pattern.IsMatch($"{email.Subject}\n{email.Body}");
+
+    /// <summary>
+    /// Matches any of the keywords as a whole word, so "hr" isn't found in "three". Words of three
+    /// letters or more also match with a common English ending ("meetings", "scheduled", "policies").
+    /// </summary>
+    private static Regex KeywordPattern(IEnumerable<string> keywords)
     {
-        var searchText = $"{email.Subject} {email.Body}".ToLowerInvariant();
-        return keywords.Any(k => searchText.Contains(k, StringComparison.OrdinalIgnoreCase));
+        var alternatives = keywords.Select(keyword =>
+        {
+            // A phrase matches across line breaks and repeated spaces.
+            var words = keyword.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape);
+            var phrase = string.Join(@"\s+", words);
+            if (keyword.Length < 3 || !char.IsLetter(keyword[^1]))
+                return phrase;
+            return keyword[^1] is 'y' or 'Y'
+                ? $"{phrase[..^1]}(?:y(?:'?s|ed|ing)?|ies|ied)"
+                : $"{phrase}(?:'?s|es|d|ed|ing)?";
+        });
+
+        return new Regex(
+            $@"(?<![\p{{L}}\p{{N}}])(?:{string.Join('|', alternatives)})(?![\p{{L}}\p{{N}}])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     private static EmailTopicCluster BuildCluster(

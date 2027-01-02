@@ -121,29 +121,25 @@ cacheHelper.RegisterCache(app.UserTokenCache);
 
 **Storage Mechanism**: FileDataStore via GoogleWebAuthorizationBroker
 
-**Per-Account Directory**:
+**Per-Account Directory**, in the [data directory](configuration.md#configuration-location):
 ```
-~/.credentials/adjutant/{accountId}/
-  └── Google.Apis.Auth.OAuth2.Responses.TokenResponse-{userEmail}
+google/{accountId}/
+  └── Google.Apis.Auth.OAuth2.Responses.TokenResponse-user
 ```
 
-Examples:
-- `~/.credentials/adjutant/personal-gmail/` (personal Gmail)
-- `~/.credentials/adjutant/work-gsuite/` (G Suite account)
+Examples (Linux):
+- `~/.local/share/Adjutant/google/personal-gmail/` (personal Gmail)
+- `~/.local/share/Adjutant/google/work-gsuite/` (G Suite account)
 
-**Implementation Pattern** (from GoogleWorkspace spike):
+**Implementation Pattern**:
 ```csharp
 // Each account gets separate FileDataStore directory
-var credPath = Path.Combine(
-    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-    ".credentials",
-    $"adjutant-{accountId}"
-);
+var credPath = ConfigurationPaths.GetGoogleCredentialsDirectory(accountId);
 
 var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
     secrets,
     scopes,
-    account.UserEmail,
+    "user",
     CancellationToken.None,
     new FileDataStore(credPath, true)
 );
@@ -184,7 +180,7 @@ For EACH configured account:
 
 ```
 Tool execution:
-  → Router determines target account(s)
+  → Tool determines target account(s)
   → Provider service factory resolves provider for account
   → Provider service looks up auth instance by accountId
   → API call made with account-specific token
@@ -241,7 +237,7 @@ This is the right choice when:
 - You need an unattended bot mailbox on a consumer Gmail account, where OAuth refresh tokens expire weekly while the app sits in Testing publishing status.
 - You want to attach a non-Microsoft, non-Google mailbox (Fastmail, Apple iCloud, custom IMAP server, etc.) without writing a new provider.
 
-Setup walkthrough including the Gmail-specific app-password steps lives in [`IMAP-SETUP.md`](IMAP-SETUP.md). For the encryption-at-rest details and threat model, see [`security.md`](security.md#password-encryption-at-rest-imap-and-dav-accounts).
+Setup walkthrough including the Gmail-specific app-password steps lives in [`IMAP-SETUP.md`](IMAP-SETUP.md). For the encryption-at-rest details and threat model, see [`security.md`](security.md#password-encryption-at-rest-imap-dav-and-exchange-accounts).
 
 ## CalDAV/CardDAV Authentication
 

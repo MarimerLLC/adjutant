@@ -6,7 +6,7 @@
 2. **Encrypted Token Storage**: All OAuth tokens are encrypted at rest
 3. **Minimal Privilege Scopes**: Request only the permissions needed
 4. **No Hardcoded Secrets**: Use configuration, environment variables, or user secrets
-5. **Privacy-First Telemetry**: Optional telemetry with no PII
+5. **Private Logs**: No PII in logs
 
 ## Authentication & Token Management
 
@@ -20,7 +20,7 @@
 
 **Google Workspace:**
 - File-based storage with per-account directory isolation
-- Location: `{UserDataDir}/tokens/{accountId}/Google.Apis.Auth.OAuth2.Responses.TokenResponse-user`
+- Location: `{DataDirectory}/google/{accountId}/Google.Apis.Auth.OAuth2.Responses.TokenResponse-user`
 
 ### Token Isolation Pattern
 
@@ -235,7 +235,7 @@ private static string SanitizeFilePath(string path, string baseDirectory)
 }
 ```
 
-## Telemetry & Privacy
+## Logs & Privacy
 
 ### No Personally Identifiable Information (PII)
 
@@ -255,39 +255,6 @@ logger.LogInformation("Sending email via account {AccountId}", accountId);
 
 // ✅ Logs count, not content
 logger.LogDebug("Email body length: {Length} characters", emailBody.Length);
-```
-
-### Configurable Telemetry
-
-Telemetry should be:
-1. **Optional** - Users can disable it
-2. **Privacy-focused** - No PII in traces/metrics
-3. **Transparent** - Clear about what's collected
-
-```json
-{
-  "Adjutant": {
-    "Telemetry": {
-      "Enabled": true,
-      "MinimumLevel": "Information"
-    }
-  }
-}
-```
-
-### OpenTelemetry Best Practices
-
-```csharp
-using var activity = ActivitySource.StartActivity("SendEmail");
-
-// ✅ Safe tags
-activity?.SetTag("account.provider", account.Provider);
-activity?.SetTag("operation.type", "email.send");
-activity?.SetTag("email.count", recipients.Count);
-
-// ❌ Never include PII
-// activity?.SetTag("email.to", toAddress);  // DON'T
-// activity?.SetTag("email.subject", subject);  // DON'T
 ```
 
 ## Error Handling Security
@@ -400,7 +367,7 @@ var handler = new HttpClientHandler
 Before committing code, verify:
 
 - [ ] No hardcoded secrets (API keys, passwords, tokens)
-- [ ] No PII in logs or telemetry
+- [ ] No PII in logs
 - [ ] Input validation on all user-provided data
 - [ ] Proper error handling without leaking internals
 - [ ] Per-account token isolation maintained

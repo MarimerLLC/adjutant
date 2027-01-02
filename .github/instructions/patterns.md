@@ -213,11 +213,7 @@ var config = builder.Configuration
           "clientId": "client-guid"
         }
       }
-    ],
-    "Telemetry": {
-      "Enabled": true,
-      "MinimumLevel": "Information"
-    }
+    ]
   }
 }
 ```
@@ -291,59 +287,16 @@ logger.LogInformation($"Fetching {maxResults} emails for account {accountId}");
 - `Error`: Errors that are caught and handled
 - `Critical`: Unrecoverable failures
 
-## OpenTelemetry Instrumentation
-
-For tracing critical operations:
-
-```csharp
-using var activity = ActivitySource.StartActivity("OperationName");
-activity?.SetTag("account.id", accountId);
-activity?.SetTag("operation.type", "email.fetch");
-
-try
-{
-    var result = await operation();
-    activity?.SetStatus(ActivityStatusCode.Ok);
-    return result;
-}
-catch (Exception ex)
-{
-    activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-    throw;
-}
-```
-
 ## Testing Pattern
 
-While there's no dedicated test project yet, when creating tests:
+Every fix or feature needs a test in `src/Adjutant.Tests`:
 
-1. **Use xUnit** for test framework (.NET standard)
-2. **Mock dependencies** with Moq or NSubstitute
-3. **Test tool methods** independently
+1. **Use MSTest** for the test framework
+2. **Mock dependencies** with Rocks (`IAccountRegistryCreateExpectations` and so on)
+3. **Test tool methods** by calling them directly
 4. **Test error cases** as well as success cases
 
-Example test structure:
-```csharp
-public class YourToolTests
-{
-    [Fact]
-    public async Task MethodName_WithValidInput_ReturnsExpectedResult()
-    {
-        // Arrange
-        var mockRegistry = new Mock<IAccountRegistry>();
-        var mockFactory = new Mock<IProviderServiceFactory>();
-        var mockLogger = new Mock<ILogger<YourTool>>();
-        var tool = new YourTool(mockRegistry.Object, mockFactory.Object, mockLogger.Object);
-        
-        // Act
-        var result = await tool.MethodName("test-input");
-        
-        // Assert
-        Assert.NotNull(result);
-        // More assertions...
-    }
-}
-```
+See the example in [dotnet-guidelines.md](dotnet-guidelines.md#testing-best-practices) and the existing tests.
 
 ## Naming Conventions
 

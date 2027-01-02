@@ -22,7 +22,7 @@ public sealed class CreateEventTool(
         [Description("Event subject/title")] string subject,
         [Description("Event start date and time (ISO 8601 format). For an all-day event, a date (yyyy-MM-dd). For a recurring event, the first occurrence.")] DateTime start,
         [Description("Event end date and time (ISO 8601 format). For an all-day event, the exclusive end date (yyyy-MM-dd): a one-day event on 2026-10-01 ends 2026-10-02.")] DateTime end,
-        [Description("Account ID to create the event in. Omitting uses the first configured account — provide explicitly to target the correct account. Obtain from list_accounts.")] string? accountId = null,
+        [Description("Account ID to create the event in. Omitting uses the account with the highest priority — provide explicitly to target the correct account. Obtain from list_accounts.")] string? accountId = null,
         [Description("Calendar ID to create the event in. Omit (or pass 'primary') for the default calendar; otherwise obtain from list_calendars.")] string? calendarId = null,
         [Description("Event location")] string? location = null,
         [Description("List of attendee email addresses")] List<string>? attendees = null,
@@ -52,12 +52,12 @@ public sealed class CreateEventTool(
         }
         else
         {
-            // Fall back to the first enabled account that actually permits the write, so a
-            // scoped-out account at the head of the list doesn't hijack the operation.
+            // Only accounts that permit the write are candidates, so a scoped-out account
+            // with a higher priority doesn't hijack the operation.
             var accounts = accountRegistry.GetEnabledAccounts();
             var candidates = ToolGuard.FilterByPermission(
                 accounts, Models.AccountPermission.CalendarWrite, logger, "create_event");
-            var first = candidates.FirstOrDefault();
+            var first = ToolGuard.PickDefaultAccount(candidates);
             if (first == null)
                 throw new McpException("No enabled account permits create event");
             account = first;

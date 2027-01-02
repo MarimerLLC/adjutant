@@ -12,7 +12,7 @@ This repository contains a Model Context Protocol (MCP) server written in C# / .
 - [Security Best Practices](instructions/security.md) - Authentication, token management, and security guidelines
 - [Repository Rules](instructions/rules.md) - Documentation and change management rules
 
-**Detailed documentation:** See `/docs` folder for comprehensive technical specifications on authentication, providers, routing, security, telemetry, and more.
+**Detailed documentation:** See `/docs` folder for comprehensive technical specifications on authentication, providers, security, telemetry, and more.
 
 ## 🎯 Project Overview
 
@@ -21,17 +21,20 @@ This MCP server enables AI assistants (Claude, ChatGPT, GitHub Copilot) to acces
 **Key Architecture Points:**
 - **Provider ≠ Account**: One provider service manages multiple accounts with isolated credentials
 - **Per-Account Isolation**: Every account has its own authentication context and encrypted token storage
-- **Smart Routing**: Configurable AI backend (Ollama local or cloud APIs) for intelligent account selection
-- **Security First**: Encrypted tokens, minimal privilege scopes, privacy-first telemetry
+- **Account selection**: Fixed rules in the tools (named account, fan-out for reads, recipient domain and priority for writes); no language model
+- **Security First**: Encrypted tokens, minimal privilege scopes, no personal data in logs
 
 ## 🏗️ Project Structure
 
 ```
 /src                    # Main source code
   /Adjutant.Core     # Core business logic and services
-  /Adjutant.StdioServer  # MCP stdio server implementation
+  /Adjutant.Auth     # Reading and writing accounts, provider records and sign-in settings
+  /Adjutant.Cli      # CLI for account management
+  /Adjutant.StdioServer  # MCP server (stdio)
+  /Adjutant.HttpServer   # MCP server (HTTP) and admin console
+  /Adjutant.Tests    # MSTest tests
 /docs                   # Comprehensive technical documentation
-/spikes                 # Spike/experimental projects
 /.github/instructions   # Detailed Copilot instructions
 /changelogs            # Change logs and summaries (use for documenting changes)
 ```
@@ -42,7 +45,7 @@ This MCP server enables AI assistants (Claude, ChatGPT, GitHub Copilot) to acces
 - **MCP Framework**: ModelContextProtocol NuGet package
 - **Provider SDKs**: Microsoft.Graph, Google.Apis.Gmail/Calendar/PeopleService
 - **Authentication**: OAuth 2.0 with MSAL (Microsoft) and Google OAuth
-- **Observability**: OpenTelemetry (logging, tracing, metrics)
+- **Logging**: `ILogger` with Serilog files; OpenTelemetry log export in the stdio server
 - **Console UI**: Spectre.Console for rich console applications
 
 ## 📝 Development Guidelines
@@ -51,7 +54,6 @@ This MCP server enables AI assistants (Claude, ChatGPT, GitHub Copilot) to acces
 - Use **async/await** for all I/O operations with proper CancellationToken support
 - Prefer **dependency injection** over singletons for testability
 - Use **ILogger<T>** for structured logging throughout
-- Leverage **OpenTelemetry** for distributed tracing
 - Follow proper service lifetime patterns (Singleton, Scoped, Transient)
 
 ### Code Organization
@@ -65,18 +67,17 @@ This MCP server enables AI assistants (Claude, ChatGPT, GitHub Copilot) to acces
 - Never hardcode secrets; use dotnet user secrets or environment variables
 - Use encrypted token storage with per-account isolation
 - Validate configuration at application startup
-- No PII in logs or telemetry
+- No PII in logs
 
 ### Error Handling & Logging
 - Catch specific exception types, not general exceptions
 - Log with sufficient context for troubleshooting (but never log PII)
 - Use try-catch with proper cleanup (finally or using statements)
-- Follow OpenTelemetry best practices for spans and metrics
 
 ### Building and Testing
-- Build: `dotnet build`
+- Build: `dotnet build adjutant.slnx`
+- Test: `dotnet test adjutant.slnx` (MSTest, `src/Adjutant.Tests`). Every fix or feature needs a test
 - Publish: `dotnet publish -c Release -r {runtime} --self-contained`
-- No dedicated test project currently; test manually with CLI and MCP clients
 - See [Build, Test & Environment Setup](instructions/build-test.md) for details
 
 ## 🎨 Console Applications
@@ -86,33 +87,10 @@ When building console applications:
 - Provide clear input/output handling
 - Include helpful error messages and guidance
 
-## 🔄 Development Phases
-
-### Phase 1 - Core Functionality (Current)
-- Multi-account authentication and management
-- Read-only email queries (unread, search, details)
-- Read-only calendar queries (events, availability)
-- Unified view aggregation across all accounts
-
-### Phase 2 - Write Operations (Planned)
-- Send email with smart account routing
-- Create calendar events with smart calendar routing
-- Email threading and conversation tracking
-
-### Phase 3 - AI-Assisted Scheduling (Future)
-- Intelligent meeting time suggestions
-- Automated meeting coordination
-- Conflict detection and resolution
-
-## 🚀 Current Status
-
-🚧 **Early Development** - Spike projects completed, documentation organized, ready for main implementation.
-
 ## 📚 Additional Resources
 
-- **[DESIGN.md](../DESIGN.md)** - High-level design overview with links to detailed docs
+- **[docs/architecture.md](../docs/architecture.md)** - Components, account selection and project structure
 - **[README.md](../README.md)** - Project README with quick start guide
-- **[IMPLEMENTATION-STATUS.md](../IMPLEMENTATION-STATUS.md)** - Current implementation status
 
 ## 🎯 When Working on This Project
 
@@ -137,7 +115,7 @@ See [Common Code Patterns](instructions/patterns.md#mcp-tool-implementation-patt
 - [ ] Register in both `StdioServer/Program.cs` and `HttpServer/Program.cs` with `.WithTools<YourTool>()`
 - [ ] Return JSON-serialized strings, not objects
 - [ ] Use proper error handling with try-catch
-- [ ] Test manually with CLI or MCP client
+- [ ] Add tests in `src/Adjutant.Tests/Tools`
 
 ### Multi-Account Queries
 

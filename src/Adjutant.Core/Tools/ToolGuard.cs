@@ -193,6 +193,13 @@ internal static class ToolGuard
     }
 
     /// <summary>
+    /// The account a tool uses when the caller named none: the one with the highest
+    /// <see cref="AccountInfo.Priority"/>, and the first configured one among equals.
+    /// </summary>
+    public static AccountInfo? PickDefaultAccount(IEnumerable<AccountInfo> candidates) =>
+        candidates.OrderByDescending(a => a.Priority).FirstOrDefault();
+
+    /// <summary>
     /// Throws when an explicitly named account has no pinned emails (see
     /// <see cref="AccountCapabilities.HasEmailPins"/>).
     /// </summary>

@@ -5,32 +5,20 @@
 ```mermaid
 graph TD
     A[AI Assistants<br/>Claude, ChatGPT, Copilot]
-    B[Calendar-Email MCP Server<br/>ModelContextProtocol]
-    C[Smart Router<br/>Configurable LLM Backend]
-    D[M365 Provider Service<br/>Microsoft.Graph SDK]
-    E[Google Provider Service<br/>Google.Apis SDK]
-    F[Outlook.com Provider Service<br/>Graph API]
+    B[Adjutant MCP Server<br/>ModelContextProtocol]
+    C[MCP Tools<br/>Account selection and fan-out]
+    D[Provider Services<br/>Microsoft Graph, Google, IMAP, EWS, DAV, ICS, JSON]
     G[Account Registry<br/>Configuration]
-    H[Credential Manager<br/>Per-Account Token Storage]
-    I[OpenTelemetry<br/>Logging, Tracing & Metrics]
-    
+    H[Credential Storage<br/>Per account]
+
     A -->|MCP Protocol| B
     B --> C
+    C --> G
     C --> D
-    C --> E
-    C --> F
-    B --> G
     D --> H
-    E --> H
-    F --> H
-    B -.-> I
-    C -.-> I
-    D -.-> I
-    E -.-> I
-    F -.-> I
 ```
 
-**Important**: While we have three *provider services* (M365, Google, Outlook.com), each *account* is a unique entity with its own authentication tokens. For example:
+**Important**: While there is one *provider service* per type (M365, Google, Outlook.com and so on), each *account* is a unique entity with its own authentication tokens. For example:
 - Two M365 accounts (different tenants) = same provider service, different token caches
 - M365 account + Outlook.com account = different provider services, different token caches
 - Two Google accounts (different users) = same provider service, different token caches
@@ -44,8 +32,8 @@ graph TD
 Built on the official .NET ModelContextProtocol package:
 
 - **Exposes MCP tools** to AI assistants for unified email/calendar queries
-- **Transport**: Supports stdio (primary), SSE, and WebSocket transports
-- **Configuration**: Account setup and router configuration via JSON config files and MCP resources
+- **Transport**: stdio (`Adjutant.StdioServer`) and HTTP (`Adjutant.HttpServer`)
+- **Configuration**: Accounts and server settings in `appsettings.json`, edited with the CLI, the admin console or by hand
 
 See [MCP Tools](mcp-tools.md) for detailed tool definitions.
 
@@ -59,7 +47,7 @@ Configuration-based mapping of accounts to providers and credentials:
   - Provider type (microsoft365, outlook.com, google)
   - Display name for user reference
   - Email domains for smart routing
-  - Priority for ambiguous routing decisions
+  - Priority, for calls that name no account
   - Provider-specific configuration (tenant ID, client ID, etc.)
 - Persisted in JSON configuration files
 - Validates account configuration on startup
@@ -67,18 +55,17 @@ Configuration-based mapping of accounts to providers and credentials:
 
 See [Configuration](configuration.md) for examples.
 
-### 3. Smart Router
+### 3. Account Selection
 
-Routes requests to appropriate provider service and account:
+There is no separate router and no language model involved. Each tool applies fixed rules:
 
-- **Configurable AI Backend** - Key Design Principle
-- Uses LLM for intelligent account selection when not explicitly specified
-- Supports multiple backend options:
-  - Local models via Ollama (Phi-3.5-mini, Qwen2-7B, etc.)
-  - Cloud APIs (OpenAI, Anthropic, Azure OpenAI)
-  - Custom model endpoints
+- A call that names an `accountId` uses that account.
+- Read tools without an `accountId` run on every enabled account that permits the operation, in parallel.
+- Write tools without an `accountId` use one account. `send_email` first looks for accounts whose `domains`
+  contain the first recipient's domain. Among the accounts left, the highest `priority` wins, then the
+  order in the configuration.
 
-See [Routing](routing.md) for detailed routing logic.
+See [MCP Tools](mcp-tools.md) for the details.
 
 ### 4. Provider Services
 
@@ -104,30 +91,17 @@ Manages per-account token storage and lifecycle:
 
 See [Authentication](authentication.md) for complete details.
 
-### 6. Workflow Engine
+### 6. Aggregation
 
-Aggregates data from multiple accounts:
-
-- Examples:
-  - "Summarize all my unread emails from the last 24 hours"
-  - "Show me my calendar for tomorrow across all accounts"
-  - "Find 1-hour slots next week where I'm free across all calendars"
-  - "What emails do I have about the Acme project?"
-- Orchestrates multiple provider service calls in parallel
-- Merges and deduplicates results from different sources
+The read tools merge the results of several accounts. An account that fails is reported in `warnings`
+instead of failing the whole call. Questions such as "summarize my unread emails" are answered by the
+assistant from these results.
 
 See [MCP Tools](mcp-tools.md) for workflow patterns.
 
-### 7. OpenTelemetry Integration
+### 7. Logging
 
-Comprehensive observability across all components:
-
-- **Structured Logging**: Consistent log formatting
-- **Distributed Tracing**: End-to-end request tracking
-- **Metrics Collection**: Performance monitoring and usage analytics
-- **Multiple Exporters**: Console, OTLP, Jaeger, Prometheus, Azure Monitor
-
-See [Telemetry](telemetry.md) for configuration and key metrics.
+Structured logs through `ILogger`. There are no traces or metrics. See [Telemetry](telemetry.md).
 
 ## Project Structure
 
@@ -144,7 +118,6 @@ MCP servers can be exposed via different transports, requiring separate host app
 
 2. **ASP.NET Core Application (HTTP/SSE transport)**
    - Web-based transport for browser-based AI assistants
-   - Server-Sent Events (SSE) for streaming responses
    - HTTP endpoints for MCP protocol
 
 3. **Account Setup Console Application**
@@ -163,34 +136,34 @@ MCP servers can be exposed via different transports, requiring separate host app
 
 All business logic, services, and MCP tool implementations reside in a **shared class library**:
 
-- **Adjutant.Core** (or similar naming)
+- **Adjutant.Core**
   - MCP tool implementations
   - Provider services (M365, Google, Outlook.com)
   - Account registry and configuration
-  - Smart router with LLM integration
   - Credential manager
-  - Workflow engine
   - Unified data models and interfaces
-  - OpenTelemetry integration
 
 ### Project References
 
 ```
-Adjutant.Server.csproj (Console - stdio transport)
+Adjutant.StdioServer.csproj (Console - stdio transport)
   └─> References: Adjutant.Core.csproj
-  └─> Contains: Program.cs (stdio transport setup)
 
-Adjutant.Web.csproj (ASP.NET Core - HTTP/SSE transport)
-  └─> References: Adjutant.Core.csproj
-  └─> Contains: Program.cs (HTTP/SSE transport setup)
+Adjutant.HttpServer.csproj (ASP.NET Core - HTTP transport, admin console)
+  └─> References: Adjutant.Core.csproj, Adjutant.Auth.csproj
 
-Adjutant.Setup.csproj (Console - account setup)
+Adjutant.Cli.csproj (Console - account setup)
+  └─> References: Adjutant.Core.csproj, Adjutant.Auth.csproj
+
+Adjutant.Auth.csproj (Class Library)
   └─> References: Adjutant.Core.csproj
-  └─> Contains: Interactive authentication and configuration tool
+  └─> Contains: Reading and writing accounts, provider records and sign-in settings
 
 Adjutant.Core.csproj (Class Library)
   └─> Contains: All business logic and services
   └─> No transport-specific code
+
+Adjutant.Tests.csproj (MSTest)
 ```
 
 This architecture ensures:
@@ -201,7 +174,7 @@ This architecture ensures:
 
 ## Technical Stack
 
-- **Language**: C# / .NET 9+ (target .NET 10 when available)
+- **Language**: C# / .NET 10
 - **MCP Server Framework**: ModelContextProtocol NuGet package (official .NET implementation)
 - **Provider SDKs**:
   - **Microsoft.Graph** (v5.x) - M365 and Outlook.com
@@ -210,20 +183,13 @@ This architecture ensures:
   - **Google.Apis.Calendar.v3** - Google Calendar API
   - **Google.Apis.PeopleService.v1** - Google People (Contacts) API
   - **Google.Apis.Auth** - Google OAuth 2.0
-- **AI Routing**: Configurable LLM backend
-  - Local: Ollama (Phi-3.5-mini, Qwen2-7B, etc.)
-  - Cloud: OpenAI, Anthropic, Azure OpenAI
-  - Custom: Any OpenAI-compatible endpoint
 - **Dependency Injection**: Microsoft.Extensions.DependencyInjection
 - **Configuration**: Microsoft.Extensions.Configuration (JSON + environment variables)
 - **Logging**: Microsoft.Extensions.Logging
 - **Authentication**: OAuth 2.0 with provider-specific implementations
   - Microsoft: MSAL with encrypted token cache
   - Google: GoogleWebAuthorizationBroker with FileDataStore
-- **Observability**: OpenTelemetry for comprehensive telemetry
-  - OpenTelemetry .NET SDK
-  - ASP.NET Core instrumentation
-  - Instrumentation for HTTP, custom spans, and metrics
+- **Logging output**: Serilog files, OpenTelemetry log export in the stdio server
 - **Async/Parallel**: Native .NET async/await with Task.WhenAll for multi-account aggregation
 
 ## SDK Dependencies & Implementation Strategy
@@ -309,8 +275,6 @@ Based on spike findings, Adjutant will:
 
 1. **Per-Account Isolation**: Every account has its own authentication context and token storage
 2. **Provider Independence**: Unified interfaces abstract provider-specific details
-3. **Configurable AI**: Users choose their routing backend (local vs cloud)
-4. **Observability First**: Comprehensive telemetry built-in from day one
-5. **Security by Design**: Encrypted token storage, minimal privilege scopes
-6. **Parallel Aggregation**: Multi-account queries execute concurrently
-7. **Proven Patterns**: Implementation based on validated spike projects
+3. **Security by Design**: Encrypted token storage, minimal privilege scopes
+4. **Parallel Aggregation**: Multi-account queries execute concurrently
+5. **Proven Patterns**: Implementation based on validated spike projects

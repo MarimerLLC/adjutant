@@ -20,13 +20,12 @@
 - Use constructor injection as the primary pattern for receiving dependencies
 - Follow proper service lifetime patterns (Singleton, Scoped, Transient)
 
-## Logging and Telemetry
+## Logging
 
 - Use `ILogger<T>` for structured logging throughout the application
-- Leverage OpenTelemetry for distributed tracing and observability
 - Include relevant context in log messages using structured logging parameters
 - Use appropriate log levels (Trace, Debug, Information, Warning, Error, Critical)
-- Instrument critical paths with OpenTelemetry spans for performance monitoring
+- Never log personal data (subjects, addresses, names, search queries); `LogPrivacyTests` checks the templates
 
 ## Console Applications
 
@@ -52,10 +51,10 @@
 
 ## Testing Best Practices
 
-While there's currently no dedicated test project in the repository, when adding tests:
+The tests are in `src/Adjutant.Tests`:
 
-- Use **xUnit** as the primary test framework (aligned with .NET community standards)
-- Use **Moq** or **NSubstitute** for mocking dependencies
+- Use **MSTest** (`[TestClass]`, `[TestMethod]`, `[DataRow]`)
+- Use **Rocks** for mocks and `NullLogger<T>` for loggers; the shared helpers are in `Helpers/`
 - Follow **Arrange-Act-Assert (AAA)** pattern for test structure
 - Write tests for both success and error cases
 - Use descriptive test method names: `MethodName_Scenario_ExpectedResult`
@@ -65,23 +64,24 @@ While there's currently no dedicated test project in the repository, when adding
 
 Example test structure:
 ```csharp
+[TestClass]
 public class ListAccountsToolTests
 {
-    [Fact]
-    public async Task ListAccounts_WithMultipleAccounts_ReturnsAllAccounts()
+    [TestMethod]
+    public async Task ListAccounts_ReturnsAllAccounts()
     {
         // Arrange
-        var mockRegistry = new Mock<IAccountRegistry>();
-        var mockLogger = new Mock<ILogger<ListAccountsTool>>();
-        mockRegistry.Setup(r => r.GetAllAccountsAsync())
-            .ReturnsAsync(new[] { /* test accounts */ });
-        var tool = new ListAccountsTool(mockRegistry.Object, mockLogger.Object);
-        
+        var registryExpectations = new IAccountRegistryCreateExpectations();
+        registryExpectations.Setups.GetEnabledAccounts()
+            .ReturnValue([TestData.CreateAccount(id: "acc-1"), TestData.CreateAccount(id: "acc-2")]);
+        var tool = new ListAccountsTool(registryExpectations.Instance(), NullLogger<ListAccountsTool>.Instance);
+
         // Act
-        var result = await tool.ListAccounts();
-        
+        var doc = JsonDocument.Parse(await tool.ListAccounts());
+
         // Assert
-        Assert.NotNull(result);
-        Assert.Contains("accounts", result);
+        Assert.AreEqual(2, doc.RootElement.GetProperty("accounts").GetArrayLength());
+        registryExpectations.Verify();
     }
 }
+```
