@@ -420,6 +420,41 @@ public class ImapProviderService : IImapProviderService, IAsyncDisposable, IDisp
         public volatile bool Retired;
     }
 
+    // ── New mail (IDLE) ──────────────────────────────────────────────
+
+    /// <summary>Servers may drop an IDLE connection after 30 minutes, and some (Gmail) sooner.</summary>
+    internal TimeSpan IdleRenewal { get; set; } = TimeSpan.FromMinutes(9);
+
+    public async Task WatchInboxAsync(string accountId, Func<Task> onChange, CancellationToken cancellationToken = default)
+    {
+        var cfg = await ResolveConfigAsync(accountId);
+
+        // Not the pooled connection: IDLE would block every other call for the account.
+        using var client = await OpenImap(cfg, cancellationToken);
+        if (!client.Capabilities.HasFlag(ImapCapabilities.Idle))
+        {
+            await client.DisconnectAsync(true, cancellationToken);
+            return;
+        }
+
+        var inbox = await OpenFolderAsync(client, cfg.InboxFolder, FolderAccess.ReadOnly, cancellationToken);
+        CancellationTokenSource? idle = null;
+        inbox.CountChanged += (_, _) => idle?.Cancel();
+
+        while (true)
+        {
+            // The inbox is open before onChange runs, so the server reports mail that arrives
+            // during onChange as soon as IDLE starts.
+            await onChange();
+
+            using var done = new CancellationTokenSource(IdleRenewal);
+            idle = done;
+            // MailKit applies no timeout to IDLE, so a connection that died silently would hang here.
+            await client.IdleAsync(done.Token, cancellationToken)
+                .WaitAsync(IdleRenewal + TimeSpan.FromMilliseconds(client.Timeout), cancellationToken);
+        }
+    }
+
     // ── Email operations ─────────────────────────────────────────────
 
     internal static SearchQuery BuildListQuery(bool unreadOnly, bool flaggedOnly) =>

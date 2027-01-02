@@ -1348,6 +1348,65 @@ export ADJUTANT_Adjutant__Attachments__MaxBytesPerAttachment=26214400
 - These limits do not change the 1 MB limit of `inline` mode, the 25 MB limit per sent message, or
   the 3 MB limit per attachment on Microsoft 365 and Outlook.com.
 
+### New Mail Webhook
+
+The HTTP server can call a webhook when new mail arrives, so an agent doesn't have to check for it
+on a schedule. It is off by default. It covers the inbox of email accounts, not calendars.
+
+```json
+{
+  "Adjutant": {
+    "NewMailWebhook": {
+      "Url": "https://hooks.example.com/new-mail",
+      "Accounts": ["work", "personal-gmail"],
+      "PollIntervalSeconds": 60
+    }
+  }
+}
+```
+
+```bash
+export ADJUTANT_Adjutant__NewMailWebhook__Headers__Authorization="Bearer ..."
+```
+
+- **`Url`**: the http or https address to call. Empty turns the webhook off.
+- **`Accounts`**: the IDs of the accounts to watch. Only listed accounts are watched. An account
+  must be active and have the `emailRead` permission.
+- **`Headers`**: headers to send with each request, for example for authentication. Keep secrets in
+  environment variables. Set a header whose name has a `-` in the file, because many shells don't
+  accept it in a variable name.
+- **`PollIntervalSeconds`** (default `60`): how often to check accounts that can't announce new mail.
+
+IMAP accounts use IMAP IDLE when the server supports it: the server announces new mail right away,
+over one extra connection per account. Microsoft 365, Outlook.com, Google, Exchange, JSON and IMAP
+servers without IDLE are checked at the poll interval. Adjutant needs no public address for this.
+
+The request is a `POST` with the account ID and the email IDs, which work with `get_email_details`.
+It holds no addresses, subjects or content:
+
+```json
+{
+  "type": "new_mail",
+  "eventId": "3ae6ea20e2d148b9...",
+  "accountId": "work",
+  "emailIds": ["INBOX/1700000000/105", "INBOX/1700000000/106"]
+}
+```
+
+- Emails that arrive within about 5 seconds go out in one request. One request lists at most the 50
+  newest emails.
+- Any 2xx answer means accepted. After another answer, a redirect or no answer within 30 seconds,
+  Adjutant tries again after the poll interval, then waits twice as long each time, up to 10
+  minutes. A lost mail server connection is retried the same way.
+- An email can be reported more than once, for example when the answer got lost. A request that is
+  repeated without changes has the same `eventId`.
+- The first check of an account only remembers what is in the inbox. The state is in
+  `new-mail-webhook.json` in the data directory, so mail that arrives while the server is stopped is
+  reported after it starts.
+- Changes to these settings apply without a restart. The stdio server has no webhook.
+- The webhook may be on a private address without an entry in
+  [`AllowedPrivateHosts`](#private-network-hosts).
+
 ### Sensitive Data Protection
 
 **DO NOT store in appsettings.json**:

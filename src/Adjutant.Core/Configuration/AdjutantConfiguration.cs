@@ -52,6 +52,39 @@ public class AdjutantConfiguration
     /// Settings for the drafts that agents create.
     /// </summary>
     public DraftsConfiguration Drafts { get; set; } = new();
+
+    /// <summary>
+    /// The webhook that the HTTP server calls when new mail arrives. Off by default.
+    /// </summary>
+    public NewMailWebhookConfiguration NewMailWebhook { get; set; } = new();
+}
+
+/// <summary>
+/// Settings for the new mail webhook. Only the server's operator sets them (configuration file or
+/// environment), never a console user.
+/// </summary>
+public class NewMailWebhookConfiguration
+{
+    /// <summary>The http(s) address that gets a POST request for new mail. Empty turns the webhook off.</summary>
+    public string? Url { get; set; }
+
+    /// <summary>
+    /// Headers to send with each request, for example <c>Authorization</c>. Values are secrets and
+    /// are never logged. The environment-variable form is
+    /// ADJUTANT_Adjutant__NewMailWebhook__Headers__Authorization.
+    /// </summary>
+    public Dictionary<string, string> Headers { get; set; } = [];
+
+    /// <summary>
+    /// IDs of the accounts to watch. Accounts are listed one by one because the server can also
+    /// hold accounts of other users, whose mail must not be reported to this webhook by accident.
+    /// </summary>
+    public List<string> Accounts { get; set; } = [];
+
+    /// <summary>
+    /// Seconds between checks of an account whose server can't announce new mail (IMAP IDLE).
+    /// </summary>
+    public int PollIntervalSeconds { get; set; } = 60;
 }
 
 /// <summary>

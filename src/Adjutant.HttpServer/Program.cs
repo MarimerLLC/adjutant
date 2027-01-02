@@ -7,6 +7,7 @@ using Adjutant.HttpServer.Admin;
 using Adjutant.HttpServer.BlazorAdmin;
 using Adjutant.HttpServer.Endpoints;
 using Adjutant.HttpServer.Identity;
+using Adjutant.HttpServer.Notifications;
 using Adjutant.HttpServer.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -184,6 +185,14 @@ public class Program
         builder.Services.AddHostedService<AttachmentEvictionService>();
         // Single-use attachment links (create_attachment_upload_link / create_attachment_download_link).
         builder.Services.AddSingleton<AttachmentLinkStore>();
+
+        // New mail webhook (Adjutant:NewMailWebhook). The operator sets the URL, so it isn't behind
+        // the SSRF guard. No redirects: they would carry the secret headers to another host. No
+        // HttpClient logs: the URL can hold a secret.
+        builder.Services.AddHttpClient(NewMailWebhookService.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
+        builder.Services.AddHostedService<NewMailWebhookService>();
 
         // OpenAPI
         builder.Services.AddOpenApi();

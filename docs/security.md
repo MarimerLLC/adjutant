@@ -657,6 +657,9 @@ public addresses:
   to, so a user can't map internal names to addresses. The server log records the addresses.
 - **OAuth client metadata.** The fetch of a `client_id` metadata document is always public-only.
   The allowlist does not apply to it.
+- **New mail webhook.** Only the operator can set its URL (configuration file or environment), so the
+  guard does not apply to it. It does not follow redirects, and its URL and headers are not logged.
+  See [New Mail Webhook](configuration.md#new-mail-webhook).
 - **Not covered.** The CLI probe commands (`add-*-account`, `test-account`) run as the local
   operator and connect directly.
 

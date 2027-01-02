@@ -43,6 +43,12 @@ public interface IJsonCalendarProviderService : IProviderService
 /// </summary>
 public interface IImapProviderService : IProviderService
 {
+    /// <summary>
+    /// Watches the inbox with IMAP IDLE on a connection of its own. Calls <paramref name="onChange"/>
+    /// once at the start and then each time the inbox may have new mail. Runs until it is cancelled
+    /// or the connection fails (which throws); returns only when the server doesn't support IDLE.
+    /// </summary>
+    Task WatchInboxAsync(string accountId, Func<Task> onChange, CancellationToken cancellationToken = default);
 }
 
 /// <summary>On-premises Exchange EWS provider, including attendee free/busy lookup.</summary>

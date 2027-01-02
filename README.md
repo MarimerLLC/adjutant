@@ -68,6 +68,9 @@ create Zoom meetings. See [docs/EWS-ONPREM-SETUP.md](docs/EWS-ONPREM-SETUP.md).
 
 See [docs/mcp-tools.md](docs/mcp-tools.md) for full tool specifications.
 
+The HTTP server can also call a webhook when new mail arrives, so an agent doesn't have to poll for it. See
+[New Mail Webhook](docs/configuration.md#new-mail-webhook).
+
 ### Works Well with Scheduler
 
 Finding a meeting time with people outside your own organization means comparing calendars you can't see.
