@@ -57,12 +57,7 @@ public class AddDavAccountCommand : AsyncCommand<AddDavAccountCommand.Settings>
         AnsiConsole.MarkupLine($"[dim]Using configuration: {configPath}[/]");
         AnsiConsole.WriteLine();
 
-        var accountId = AnsiConsole.Prompt(
-            new TextPrompt<string>("[green]Account ID[/] (e.g., 'personal-icloud'):")
-                .Validate(id => !string.IsNullOrWhiteSpace(id) &&
-                                System.Text.RegularExpressions.Regex.IsMatch(id, @"^[a-z0-9][a-z0-9\-_]*$")
-                    ? ValidationResult.Success()
-                    : ValidationResult.Error("Use lowercase letters, digits, hyphens, underscores.")));
+        var accountId = AccountConfigurationEntry.PromptForId("'personal-icloud'");
 
         var displayName = AnsiConsole.Prompt(
             new TextPrompt<string>("[green]Display Name[/] (e.g., 'iCloud'):")
@@ -168,7 +163,7 @@ public class AddDavAccountCommand : AsyncCommand<AddDavAccountCommand.Settings>
 
         try
         {
-            await WriteAccountAsync(configPath, accountId, displayName, "dav", domains, priority, providerConfig, permissions);
+            await AccountConfigurationEntry.WriteAsync(configPath, accountId, displayName, "dav", domains, priority, providerConfig, permissions);
 
             var table = new Table();
             table.AddColumn("Property");
@@ -296,67 +291,5 @@ public class AddDavAccountCommand : AsyncCommand<AddDavAccountCommand.Settings>
             throw new InvalidOperationException("Unauthorized (check username / app-specific password).");
         if (!IsOk(root))
             throw new InvalidOperationException($"HTTP {(int)root.StatusCode} from {entry}");
-    }
-
-    /// <summary>
-    /// Adds or replaces a password-provider account in appsettings.json. Shared with
-    /// <see cref="AddExchangeAccountCommand"/>.
-    /// </summary>
-    internal static async Task WriteAccountAsync(
-        string configPath,
-        string accountId,
-        string displayName,
-        string provider,
-        List<string> domains,
-        int priority,
-        Dictionary<string, string> providerConfig,
-        Adjutant.Core.Models.AccountPermissions permissions)
-    {
-        var jsonString = await File.ReadAllTextAsync(configPath);
-        var configDict = JsonSerializer.Deserialize<Dictionary<string, object>>(jsonString)
-            ?? new Dictionary<string, object>();
-
-        Dictionary<string, object> adjutantSection;
-        if (configDict.TryGetValue("Adjutant", out var adjutantObj))
-        {
-            adjutantSection = JsonSerializer.Deserialize<Dictionary<string, object>>(
-                JsonSerializer.Serialize(adjutantObj)) ?? new Dictionary<string, object>();
-        }
-        else
-        {
-            adjutantSection = new Dictionary<string, object>();
-        }
-
-        var accounts = new List<Dictionary<string, object>>();
-        if (adjutantSection.TryGetValue("Accounts", out var accountsObj))
-        {
-            accounts = JsonSerializer.Deserialize<List<Dictionary<string, object>>>(
-                JsonSerializer.Serialize(accountsObj)) ?? new List<Dictionary<string, object>>();
-        }
-
-        var newAccount = new Dictionary<string, object>
-        {
-            ["Id"] = accountId,
-            ["DisplayName"] = displayName,
-            ["Provider"] = provider,
-            ["Enabled"] = true,
-            ["Priority"] = priority,
-            ["Domains"] = domains,
-            ["ProviderConfig"] = providerConfig,
-            ["Permissions"] = PermissionPrompt.ToConfigNode(permissions)
-        };
-
-        AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount, adjutantSection);
-
-        adjutantSection["Accounts"] = accounts;
-        configDict["Adjutant"] = adjutantSection;
-
-        await ConfigFile.WriteAsync(configPath, JsonSerializer.Serialize(configDict, new JsonSerializerOptions
-        {
-            WriteIndented = true
-        }));
-
-        AnsiConsole.MarkupLine($"[green]Configuration updated at {configPath}[/]");
-        AnsiConsole.WriteLine();
     }
 }

@@ -110,7 +110,7 @@ Direct Google Workspace API integration for Gmail, Calendar, and Contacts.
 
 **Critical**: Each account has separate `UserCredential` instance
 - Built with that account's OAuth credentials (shared or per-org)
-- Each account has separate FileDataStore directory: `~/.credentials/adjutant/{accountId}/`
+- Each account has separate FileDataStore directory: `google/{accountId}/` in the [data directory](configuration.md#configuration-location)
 - Token isolation prevents cross-account contamination
 
 ### Pattern
@@ -172,21 +172,8 @@ Typically uses **single shared app registration** for all personal accounts:
 ### Pattern
 
 ```csharp
-// Similar to M365ProviderService but with 'common' tenant
-public class OutlookComProviderService : IOutlookComProviderService
-{
-    private readonly Dictionary<string, IPublicClientApplication> _authApps;
-    
-    public async Task<IEnumerable<EmailMessage>> GetEmailsAsync(
-        string accountId, 
-        int count, 
-        bool unreadOnly)
-    {
-        var app = _authApps[accountId]; // 'common' tenant
-        var token = await app.AcquireTokenSilent(scopes, accounts).ExecuteAsync();
-        // Use token for Graph API call
-    }
-}
+// The same Graph calls as M365ProviderService. Only the account's own TenantId differs.
+public class OutlookComProviderService : M365ProviderService, IOutlookComProviderService
 ```
 
 ### Operations

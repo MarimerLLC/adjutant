@@ -75,7 +75,7 @@ public sealed partial class AccountConfigurationService
             if (index < 0)
                 throw new InvalidOperationException($"Provider record '{provider.Id}' not found.");
 
-            var current = ParseProvider(providers![index]?.AsObject())!;
+            var current = ParseProvider(providers![index]);
             if (!ProviderTypes.AreSame(current.Type, provider.Type))
                 throw new ProviderValidationException("The type of a provider record cannot change. Create a new record instead.");
 
@@ -120,7 +120,7 @@ public sealed partial class AccountConfigurationService
 
             // Decided on the stored record, not on a page that may be old.
             var node = providers![index]!.AsObject();
-            if (ParseProvider(node)!.Enabled == enabled)
+            if (ParseProvider(node).Enabled == enabled)
                 return false;
 
             SetProperty(node, "Enabled", enabled);
@@ -389,7 +389,7 @@ public sealed partial class AccountConfigurationService
             if (GetStringProperty(account, "Owner") is not { } accountOwner || !IsLinkedTo(account, after))
                 continue;
 
-            var confirmed = ParseConfirmedProvider(account)?.Fingerprint;
+            var confirmed = ParseAccount(account).ConfirmedProvider?.Fingerprint;
             if (confirmed == newFingerprint)
                 continue;
 
@@ -413,19 +413,6 @@ public sealed partial class AccountConfigurationService
         string.Equals(GetStringProperty(account, "ProviderId"), provider.Id, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(GetStringProperty(account, "OrganizationId") ?? AccountInfo.DefaultOrganizationId, provider.OrganizationId, StringComparison.Ordinal) &&
         ProviderTypes.AreSame(GetStringProperty(account, "Provider"), provider.Type);
-
-    private static ConfirmedProvider? ParseConfirmedProvider(JsonObject account)
-    {
-        if (GetChild(account, ConfirmedProviderProperty) is not JsonObject obj)
-            return null;
-        return new ConfirmedProvider
-        {
-            Fingerprint = AsString(GetChild(obj, "Fingerprint")) ?? "",
-            Settings = ReadSettings(GetChild(obj, "Settings")),
-            ConfirmedUtc = DateTimeOffset.TryParse(AsString(GetChild(obj, "ConfirmedUtc")),
-                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : null
-        };
-    }
 
     // ── Account links ────────────────────────────────────────────────
 
@@ -501,7 +488,7 @@ public sealed partial class AccountConfigurationService
             if (!ProviderTypes.IsOAuth(type) || GetStringProperty(obj, "Id") is null)
                 continue;
 
-            var config = ReadSettings(obj["ProviderConfig"] ?? obj["providerConfig"]);
+            var config = ParseAccount(obj).ProviderConfig;
             var clientId = config.GetValueOrDefault("clientId")?.Trim();
             if (string.IsNullOrEmpty(clientId))
                 continue;
@@ -658,44 +645,8 @@ public sealed partial class AccountConfigurationService
         return -1;
     }
 
-    private static List<ProviderDefinition> ParseProviders(JsonArray? providers)
-    {
-        var result = new List<ProviderDefinition>();
-        if (providers is null)
-            return result;
-
-        foreach (var node in providers)
-        {
-            if (ParseProvider(node as JsonObject) is { } provider)
-                result.Add(provider);
-        }
-        return result;
-    }
-
-    private static ProviderDefinition? ParseProvider(JsonObject? obj)
-    {
-        var id = GetStringProperty(obj, "Id");
-        var type = GetStringProperty(obj, "Type");
-        if (obj is null || id is null || type is null)
-            return null;
-
-        var allowedHosts = (obj["AllowedHosts"] ?? obj["allowedHosts"]) is JsonArray hosts
-            ? hosts.Select(AsString).Where(h => !string.IsNullOrWhiteSpace(h)).Select(h => h!).ToList()
-            : [];
-
-        return new ProviderDefinition
-        {
-            Id = id,
-            DisplayName = GetStringProperty(obj, "DisplayName") ?? id,
-            Type = type,
-            OrganizationId = GetStringProperty(obj, "OrganizationId") ?? AccountInfo.DefaultOrganizationId,
-            Enabled = AsString(obj["Enabled"] ?? obj["enabled"]) is not { } enabled ||
-                      !enabled.Equals(bool.FalseString, StringComparison.OrdinalIgnoreCase),
-            Settings = ReadSettings(obj["Settings"] ?? obj["settings"]),
-            ClientSecret = GetStringProperty(obj, "ClientSecret"),
-            AllowedHosts = allowedHosts
-        };
-    }
+    private static List<ProviderDefinition> ParseProviders(JsonArray? providers) =>
+        AccountConfigJson.ReadProviderList(JsonSerializer.SerializeToElement(providers));
 
     private static JsonObject ProviderToNode(ProviderDefinition provider)
     {
@@ -746,32 +697,8 @@ public sealed partial class AccountConfigurationService
         return _passwordProtector.Protect(secret);
     }
 
-    /// <summary>
-    /// Reads a settings object as text values, the way the configuration binder reads them:
-    /// numbers as their JSON text and booleans as "True" or "False".
-    /// </summary>
-    private static Dictionary<string, string> ReadSettings(JsonNode? node)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (node is not JsonObject obj)
-            return result;
+    private static ProviderDefinition ParseProvider(JsonNode? provider) => ParseProviders(new JsonArray(provider?.DeepClone())).Single();
 
-        foreach (var (key, value) in obj)
-        {
-            if (AsString(value) is { } text)
-                result[key] = text;
-        }
-        return result;
-    }
-
-    private static string? AsString(JsonNode? node) => node is JsonValue value
-        ? value.GetValueKind() switch
-        {
-            JsonValueKind.String => value.GetValue<string>(),
-            JsonValueKind.Number => value.ToJsonString(),
-            JsonValueKind.True => bool.TrueString,
-            JsonValueKind.False => bool.FalseString,
-            _ => null
-        }
-        : null;
+    /// <summary>A setting as text (see <see cref="AccountConfigJson.AsString"/>).</summary>
+    private static string? AsString(JsonNode? node) => AccountConfigJson.AsString(JsonSerializer.SerializeToElement(node));
 }

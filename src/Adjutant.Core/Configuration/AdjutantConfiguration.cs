@@ -24,11 +24,6 @@ public class AdjutantConfiguration
     public List<ProviderDefinition> Providers { get; set; } = new();
 
     /// <summary>
-    /// Telemetry configuration
-    /// </summary>
-    public TelemetryConfiguration Telemetry { get; set; } = new();
-
-    /// <summary>
     /// External base URL for OAuth redirect URIs (e.g. "https://adjutant.tail920062.ts.net").
     /// When set, this overrides auto-detection from request headers.
     /// Normally set in appsettings.json. The environment-variable form is
@@ -129,25 +124,4 @@ public class McpEndpointConfiguration
     /// unset, a key is generated on first start and kept in the data directory.
     /// </summary>
     public string? EncryptionCertificate { get; set; }
-}
-
-/// <summary>
-/// Telemetry configuration
-/// </summary>
-public class TelemetryConfiguration
-{
-    /// <summary>
-    /// Whether telemetry is enabled
-    /// </summary>
-    public bool Enabled { get; set; } = true;
-    
-    /// <summary>
-    /// OTLP endpoint for OpenTelemetry export (if specified)
-    /// </summary>
-    public string? OtlpEndpoint { get; set; }
-    
-    /// <summary>
-    /// Minimum log level
-    /// </summary>
-    public string MinimumLevel { get; set; } = "Information";
 }

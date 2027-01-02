@@ -62,10 +62,7 @@ public class AddJsonAccountCommand : AsyncCommand<AddJsonAccountCommand.Settings
         AnsiConsole.WriteLine();
 
         // Prompt for account details
-        var accountId = AnsiConsole.Prompt(
-            new TextPrompt<string>("[green]Account ID[/] (e.g., 'work-calendar-json'):")
-                .ValidationErrorMessage("[red]Account ID is required[/]")
-                .Validate(id => !string.IsNullOrWhiteSpace(id)));
+        var accountId = AccountConfigurationEntry.PromptForId("'work-calendar-json'");
 
         var displayName = AnsiConsole.Prompt(
             new TextPrompt<string>("[green]Display Name[/] (e.g., 'Work Calendar (JSON)'):")
@@ -143,8 +140,7 @@ public class AddJsonAccountCommand : AsyncCommand<AddJsonAccountCommand.Settings
                 var jsonString = await File.ReadAllTextAsync(configPath);
                 var jsonDoc = JsonDocument.Parse(jsonString);
 
-                if (jsonDoc.RootElement.TryGetProperty("Adjutant", out var mcpSection) &&
-                    mcpSection.TryGetProperty("Accounts", out var accountsArray))
+                if (AccountConfigurationEntry.TryGetAccounts(jsonDoc.RootElement, out var mcpSection, out var accountsArray))
                 {
                     // Merge provider records as the server does. The secret is not needed here.
                     var resolved = accountsArray.Deserialize<List<Dictionary<string, JsonElement>>>()?
@@ -328,63 +324,8 @@ public class AddJsonAccountCommand : AsyncCommand<AddJsonAccountCommand.Settings
         {
             var permissions = PermissionPrompt.Prompt("json", providerConfig);
 
-            // Read the file only now, after the last prompt, so that nothing saved meanwhile is lost
-            var jsonString2 = await File.ReadAllTextAsync(configPath);
-            var jsonDoc2 = JsonDocument.Parse(jsonString2);
-            var root = jsonDoc2.RootElement;
-
-            var configDict = JsonSerializer.Deserialize<Dictionary<string, object>>(root.GetRawText())
-                ?? new Dictionary<string, object>();
-
-            // Get or create Adjutant section
-            Dictionary<string, object> adjutantSection;
-            if (configDict.TryGetValue("Adjutant", out var adjutantObj))
-            {
-                var sectionJson = JsonSerializer.Serialize(adjutantObj);
-                adjutantSection = JsonSerializer.Deserialize<Dictionary<string, object>>(sectionJson)
-                    ?? new Dictionary<string, object>();
-            }
-            else
-            {
-                adjutantSection = new Dictionary<string, object>();
-            }
-
-            // Get or create Accounts array
-            var accounts = new List<Dictionary<string, object>>();
-            if (adjutantSection.TryGetValue("Accounts", out var accountsObj))
-            {
-                var accountsJson = JsonSerializer.Serialize(accountsObj);
-                accounts = JsonSerializer.Deserialize<List<Dictionary<string, object>>>(accountsJson)
-                    ?? new List<Dictionary<string, object>>();
-            }
-
-            var newAccount = new Dictionary<string, object>
-            {
-                { "id", accountId },
-                { "displayName", displayName },
-                { "provider", "json" },
-                { "enabled", true },
-                { "priority", priority },
-                { "domains", new List<string>() },
-                { "providerConfig", providerConfig },
-                { "permissions", PermissionPrompt.ToConfigNode(permissions) }
-            };
-
-            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount, adjutantSection);
-
-            adjutantSection["Accounts"] = accounts;
-            configDict["Adjutant"] = adjutantSection;
-
-            // Write back to file with formatting
-            var options = new JsonSerializerOptions
-            {
-                WriteIndented = true
-            };
-            var updatedJson = JsonSerializer.Serialize(configDict, options);
-            await ConfigFile.WriteAsync(configPath, updatedJson);
-
-            AnsiConsole.MarkupLine($"[green]Configuration updated at {configPath}[/]");
-            AnsiConsole.WriteLine();
+            await AccountConfigurationEntry.WriteAsync(
+                configPath, accountId, displayName, "json", [], priority, providerConfig, permissions);
 
             // Display summary
             var table = new Table();

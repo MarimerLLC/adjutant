@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,10 +45,7 @@ public sealed class DeleteContactTool(
 
             logger.LogInformation("Deleted contact {ContactId} from account {AccountId}", contactId, accountId);
 
-            return JsonSerializer.Serialize(result, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(result);
         }
         catch (Exception ex) when (ex is not McpException)
         {

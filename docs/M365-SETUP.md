@@ -35,10 +35,10 @@ Choose the appropriate option based on your scenario:
 - [Outlook.com Setup](#outlookcom-setup) - For personal Microsoft accounts only
 
 ### Option 2: Single M365 Organization
-- [Single Organization Setup](#single-organization-m365-setup) - For one M365 tenant
+- [Single Organization Setup](#creating-organization-app-registration) - For one M365 tenant
 
 ### Option 3: Multiple M365 Organizations
-- [Multi-Tenant Setup](#multi-tenant-m365-setup) - For multiple M365 tenants
+- [Multi-Tenant Setup](#multi-tenant-setup) - For multiple M365 tenants
 
 ### Option 4: IT Administrator Setup
 - [IT Administrator Guide](#it-administrator-guide-entra-app-registration) - Detailed Entra ID setup for IT admins
@@ -739,6 +739,6 @@ Use different `appsettings.json` files for different environments:
 
 ## Related Documentation
 
-- [CLI README](../Adjutant.Cli/README.md) - Detailed CLI command reference
-- [Authentication Documentation](../../docs/authentication.md) - Architecture and design
-- [Configuration Documentation](../../docs/configuration.md) - Configuration format details
+- [CLI README](../src/Adjutant.Cli/README.md) - Detailed CLI command reference
+- [Authentication Documentation](authentication.md) - Architecture and design
+- [Configuration Documentation](configuration.md) - Configuration format details

@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -17,10 +16,10 @@ public sealed class DeleteEventTool(
     IProviderServiceFactory providerFactory,
     ILogger<DeleteEventTool> logger)
 {
-    [McpServerTool, Description("Delete a calendar event. Always pass accountId — without it, the first configured account is used which may be wrong. Obtain eventId and accountId from get_calendar_events or get_calendar_event_details before calling this tool.")]
+    [McpServerTool, Description("Delete a calendar event. Always pass accountId — without it, the account with the highest priority is used which may be wrong. Obtain eventId and accountId from get_calendar_events or get_calendar_event_details before calling this tool.")]
     public async Task<string> DeleteEvent(
         [Description("Event ID to delete. Must be obtained from get_calendar_events or get_calendar_event_details.")] string eventId,
-        [Description("Account ID that owns the event. Always provide this — omitting it routes to the first account, which may not own the event.")] string? accountId = null,
+        [Description("Account ID that owns the event. Always provide this — omitting it uses the account with the highest priority, which may not own the event.")] string? accountId = null,
         [Description("Calendar ID containing the event, or omit for default calendar")] string? calendarId = null,
         CancellationToken cancellationToken = default)
     {
@@ -29,25 +28,7 @@ public sealed class DeleteEventTool(
 
         ToolGuard.RequireNonEmpty(eventId, nameof(eventId));
 
-        // Determine which account to use
-        Models.AccountInfo account;
-        if (!string.IsNullOrEmpty(accountId))
-        {
-            account = await ToolGuard.RequireAccountAsync(
-                accountRegistry, accountId, Models.AccountPermission.CalendarWrite);
-        }
-        else
-        {
-            // Fall back to the first enabled account that actually permits the write, so a
-            // scoped-out account at the head of the list doesn't hijack the operation.
-            var accounts = accountRegistry.GetEnabledAccounts();
-            var candidates = ToolGuard.FilterByPermission(
-                accounts, Models.AccountPermission.CalendarWrite, logger, "delete_event");
-            var first = candidates.FirstOrDefault();
-            if (first == null)
-                throw new McpException("No enabled account permits delete event");
-            account = first;
-        }
+        var account = await ToolGuard.ResolveAccountAsync(accountRegistry, accountId, Models.AccountPermission.CalendarWrite, logger, "delete_event");
 
         try
         {
@@ -67,10 +48,7 @@ public sealed class DeleteEventTool(
 
             logger.LogInformation("Deleted event {EventId} from account {AccountId}", eventId, account.Id);
 
-            return JsonSerializer.Serialize(result, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(result);
         }
         catch (Exception ex) when (ex is not McpException)
         {

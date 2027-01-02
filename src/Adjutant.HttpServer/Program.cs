@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Adjutant.Auth;
 using Adjutant.Core.Configuration;
 using Adjutant.Core.Security;
@@ -11,7 +10,6 @@ using Adjutant.HttpServer.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
-using ModelContextProtocol;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Resources;
 using Scalar.AspNetCore;
@@ -231,61 +229,12 @@ public class Program
             // Stateless: no tool needs server-to-client requests or session state, and the API
             // key is checked on every request. (SDK 2.x default; stated so a default flip is visible.)
             .WithHttpTransport(options => options.Stateless = true)
-            .WithTools<Adjutant.Core.Tools.ListAccountsTool>()
-            .WithTools<Adjutant.Core.Tools.GetGuideTool>()
-            .WithTools<Adjutant.Core.Tools.GetEmailsTool>()
-            .WithTools<Adjutant.Core.Tools.GetEmailDetailsTool>()
-            .WithTools<Adjutant.Core.Tools.GetEmailAttachmentTool>()
+            .WithAdjutantTools()
             .WithTools<AttachmentLinkTool>()
-            .WithTools<Adjutant.Core.Tools.SearchEmailsTool>()
-            .WithTools<Adjutant.Core.Tools.SendEmailTool>()
-            .WithTools<Adjutant.Core.Tools.EmailDraftTools>()
-            .WithTools<Adjutant.Core.Tools.DeleteEmailTool>()
-            .WithTools<Adjutant.Core.Tools.MarkEmailAsReadTool>()
-            .WithTools<Adjutant.Core.Tools.FlagEmailTool>()
-            .WithTools<Adjutant.Core.Tools.PinEmailTool>()
-            .WithTools<Adjutant.Core.Tools.MoveEmailTool>()
-            .WithTools<Adjutant.Core.Tools.BulkDeleteEmailsTool>()
-            .WithTools<Adjutant.Core.Tools.BulkMarkEmailsAsReadTool>()
-            .WithTools<Adjutant.Core.Tools.BulkMoveEmailsTool>()
-            .WithTools<Adjutant.Core.Tools.GetContextualEmailSummaryTool>()
-            .WithTools<Adjutant.Core.Tools.ListCalendarsTool>()
-            .WithTools<Adjutant.Core.Tools.GetCalendarEventsTool>()
-            .WithTools<Adjutant.Core.Tools.GetCalendarEventDetailsTool>()
-            .WithTools<Adjutant.Core.Tools.CreateEventTool>()
-            .WithTools<Adjutant.Core.Tools.FindAvailableTimesTool>()
-            .WithTools<Adjutant.Core.Tools.DeleteEventTool>()
-            .WithTools<Adjutant.Core.Tools.RespondToEventTool>()
-            .WithTools<Adjutant.Core.Tools.GetUnsubscribeInfoTool>()
-            .WithTools<Adjutant.Core.Tools.UnsubscribeFromEmailTool>()
-            .WithTools<Adjutant.Core.Tools.UpdateEventTool>()
-            .WithTools<Adjutant.Core.Tools.GetContactsTool>()
-            .WithTools<Adjutant.Core.Tools.SearchContactsTool>()
-            .WithTools<Adjutant.Core.Tools.GetContactDetailsTool>()
-            .WithTools<Adjutant.Core.Tools.CreateContactTool>()
-            .WithTools<Adjutant.Core.Tools.UpdateContactTool>()
-            .WithTools<Adjutant.Core.Tools.DeleteContactTool>()
-            .WithStringScalarArguments()
-            .WithPrompts<Adjutant.Core.Prompts.CalendarPrompts>()
-            .WithPrompts<Adjutant.Core.Prompts.EmailPrompts>()
-            .WithPrompts<Adjutant.Core.Prompts.ContactPrompts>()
             .WithRequestFilters(filters => filters.AddCallToolFilter(
-                (next) => async (request, cancellationToken) =>
-                {
-                    try
-                    {
-                        var caller = request.Services!.GetRequiredService<HttpMcpCallerContextAccessor>();
-                        return await caller.InvokeToolAsync(request, next, requireMcpCredential, cancellationToken);
-                    }
-                    catch (ArgumentException ex) when (ex.Message.Contains("missing a value for the required parameter"))
-                    {
-                        var match = Regex.Match(ex.Message, @"required parameter '([^']+)'");
-                        var paramName = match.Success ? match.Groups[1].Value : "a required parameter";
-                        throw new McpException(
-                            $"Required parameter '{paramName}' was not provided to '{request.Params?.Name}'. " +
-                            $"Check the tool's input schema and retry the call including all required parameters.");
-                    }
-                }));
+                (next) => (request, cancellationToken) =>
+                    request.Services!.GetRequiredService<HttpMcpCallerContextAccessor>()
+                        .InvokeToolAsync(request, next, requireMcpCredential, cancellationToken)));
 
         var app = builder.Build();
 

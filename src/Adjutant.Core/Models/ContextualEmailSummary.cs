@@ -36,20 +36,10 @@ public class ContextualEmailSummary
     public List<PersonaContext> PersonaContexts { get; init; } = new();
 
     /// <summary>
-    /// Accounts that could not be read, and why. Null when every account was read successfully.
+    /// Accounts that could not be read, and why, so that their absence is not mistaken for accounts
+    /// with no matching mail. Null when every account was read successfully.
     /// </summary>
-    public List<AccountReadWarning>? Warnings { get; set; }
-}
-
-/// <summary>
-/// An account whose emails could not be read, so its absence from the summary is not mistaken
-/// for an account with no matching mail
-/// </summary>
-public class AccountReadWarning
-{
-    public required string AccountId { get; init; }
-
-    public required string Error { get; init; }
+    public List<object>? Warnings { get; set; }
 }
 
 /// <summary>

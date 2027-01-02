@@ -6,7 +6,7 @@ A Model Context Protocol (MCP) server that gives AI assistants access to email, 
 
 ## Overview
 
-Adjutant aggregates email, calendar, and contact information from multiple providers into a unified set of MCP tools. AI assistants like Claude Desktop, VS Code with Copilot, and other MCP-compatible clients can query across all your accounts at once, search emails, check calendars, find free time, send messages, create events, and manage contacts.
+Adjutant aggregates email, calendar, and contact information from multiple providers into a unified set of MCP tools. AI assistants like Claude Desktop, VS Code with Copilot, and other MCP-compatible clients can query across all your accounts at once, search emails, check calendars, send messages, create events, and manage contacts.
 
 ### Supported Providers
 
@@ -46,23 +46,35 @@ an account via the CLI, in the admin web UI, or directly in `appsettings.json`. 
 
 The server exposes these tools to AI assistants:
 
-- **list_accounts** — List the enabled accounts, with each one's capabilities and permissions
-- **get_emails** / **search_emails** — Read and search email across accounts
-- **get_email_details** — Get full email content
-- **get_contextual_email_summary** — AI-powered topic clustering and persona analysis
-- **send_email** — Send email with smart domain-based routing; supports file attachments (base64-encoded, up to 25 MB total)
-- **list_calendars** / **get_calendar_events** — View calendars and events
-- **get_calendar_event_details** — Get full event details
-- **find_available_times** — Find free time across all calendars
-- **create_event** — Create calendar events
-- **delete_event** — Delete calendar events (requires organizer/edit permissions)
-- **respond_to_event** — Accept, tentatively accept, or decline event invitations
-- **get_contacts** / **search_contacts** — Read and search contacts across accounts
-- **get_contact_details** — Get full contact information
-- **create_contact** / **update_contact** / **delete_contact** — Manage contacts
+- **list_accounts**: List the enabled accounts, with each one's capabilities and permissions
+- **get_guide**: Built-in usage guides for the assistant, by topic
 
-On-premises Exchange accounts also get **find_available_times**, which finds common free slots
-using Exchange free/busy for the attendees. The Exchange provider has a few limits: attachments
+Email:
+
+- **get_emails** / **search_emails**: Read and search email across accounts
+- **get_email_details** / **get_email_attachment**: Get the full content of an email, or one of its attachments
+- **get_contextual_email_summary**: Group recent emails across accounts by topic keywords, with per-account sender and topic overviews
+- **send_email**: Send email, choosing the account by the recipient's domain when none is given; supports file attachments (up to 25 MB total)
+- **create_draft** / **create_response_draft** / **update_draft** / **delete_draft** / **send_draft**: Prepare emails, replies and forwards for a person to review
+- **mark_email_as_read** / **flag_email** / **pin_email** / **move_email** / **delete_email**: Manage one email
+- **bulk_mark_emails_as_read** / **bulk_move_emails** / **bulk_delete_emails**: Manage many emails in one call
+- **get_unsubscribe_info** / **unsubscribe_from_email**: Leave mailing lists
+- **create_attachment_upload_link** / **create_attachment_download_link**: Single-use links for attachment files (HTTP server only)
+
+Calendar:
+
+- **list_calendars** / **get_calendar_events** / **get_calendar_event_details**: View calendars and events
+- **create_event** / **update_event** / **delete_event**: Manage events
+- **respond_to_event**: Accept, tentatively accept, or decline an invitation
+- **find_available_times**: Find free time on an on-premises Exchange calendar
+
+Contacts:
+
+- **get_contacts** / **search_contacts** / **get_contact_details**: Read and search contacts across accounts
+- **create_contact** / **update_contact** / **delete_contact**: Manage contacts
+
+**find_available_times** works only with on-premises Exchange accounts. It uses the account's own
+events and the Exchange free/busy of the attendees. The Exchange provider has a few limits: attachments
 are metadata only (no download, no outbound attachments), it has no contacts, and it doesn't
 create Zoom meetings. See [docs/EWS-ONPREM-SETUP.md](docs/EWS-ONPREM-SETUP.md).
 
@@ -76,7 +88,7 @@ times, and everyone invited votes on each one from their own assistant or from a
 without anyone sharing a calendar. It never reads calendars itself, which is where Adjutant comes in. With
 both connected, an assistant can:
 
-- **Organize:** find free times with `find_available_times`, propose them through Scheduler, and once a time
+- **Organize:** find free times with `get_calendar_events` (or `find_available_times` on Exchange), propose them through Scheduler, and once a time
   is picked, create the real meeting with `create_event`.
 - **Answer an invitation:** find Scheduler's emails (subjects start with `[sched:CODE]`) with
   `search_emails`, check each proposed time with `get_calendar_events`, vote through Scheduler, and accept the
@@ -205,7 +217,7 @@ Manifests for Kubernetes are in [`k8s/`](k8s/), and a Compose file is at
 ```bash
 git clone https://github.com/MarimerLLC/adjutant.git
 cd adjutant
-dotnet build src/adjutant.slnx --configuration Release
+dotnet build adjutant.slnx --configuration Release
 ```
 
 ### Project Structure
@@ -216,7 +228,8 @@ src/
 ├── Adjutant.Auth           Authentication helpers (MSAL, Google OAuth)
 ├── Adjutant.Cli            CLI for account management
 ├── Adjutant.StdioServer    MCP server (stdio transport)
-└── Adjutant.HttpServer     MCP server (HTTP transport) with admin UI
+├── Adjutant.HttpServer     MCP server (HTTP transport) with admin UI
+└── Adjutant.Tests          MSTest tests
 ```
 
 ### Run from Source
@@ -257,8 +270,6 @@ See [docs/configuration.md](docs/configuration.md) for the full configuration re
 | Configuration | [docs/configuration.md](docs/configuration.md) |
 | Security | [docs/security.md](docs/security.md) |
 | Telemetry | [docs/telemetry.md](docs/telemetry.md) |
-| Smart Routing | [docs/routing.md](docs/routing.md) |
-| Design | [docs/DESIGN.md](docs/DESIGN.md) |
 
 ## Contributing
 
@@ -267,13 +278,13 @@ Contributions are welcome. Please read our [Code of Conduct](CODE_OF_CONDUCT.md)
 Here's how to get started:
 
 1. Fork the repository and create a feature branch.
-2. Build and verify your changes compile: `dotnet build src/adjutant.slnx`
+2. Build your changes: `dotnet build adjutant.slnx`, then run the tests: `dotnet test adjutant.slnx`
 3. Follow the existing code style and patterns — the project uses standard C#/.NET conventions.
 4. Open a pull request against `main`. The CI workflow will build automatically.
 
 ### CI
 
-A GitHub Actions workflow runs on all PRs and pushes to `main`, building the solution on .NET 10.
+A GitHub Actions workflow runs on all PRs and pushes to `main`, building the solution and running the tests on .NET 10.
 
 ### Areas of Interest
 

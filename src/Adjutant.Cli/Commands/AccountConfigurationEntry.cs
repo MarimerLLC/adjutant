@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Adjutant.Auth;
 using Adjutant.Core.Configuration;
 using Adjutant.Core.Models;
 using Adjutant.Core.Providers;
@@ -41,6 +42,89 @@ internal static class AccountConfigurationEntry
             : "[dim]Fix the provider record in the admin console (Providers page), or link the account to another record.[/]");
         return true;
     }
+
+    /// <summary>Asks for an account ID, with the same rule as the console and the admin API.</summary>
+    /// <param name="example">Shown in the prompt, for example <c>'work-account'</c>.</param>
+    public static string PromptForId(string example) =>
+        AnsiConsole.Prompt(new TextPrompt<string>($"[green]Account ID[/] (e.g., {example}):")
+            .Validate(id => AccountValidation.ValidateAccountId(id) is (false, var error)
+                ? ValidationResult.Error($"[red]{Markup.Escape(error!)}[/]")
+                : ValidationResult.Success()));
+
+    /// <summary>
+    /// Finds the accounts in the file, whatever the case of the section names, as the server's
+    /// configuration binder does.
+    /// </summary>
+    public static bool TryGetAccounts(JsonElement root, out JsonElement adjutantSection, out JsonElement accounts)
+    {
+        accounts = default;
+        return TryGetSection(root, "Adjutant", out adjutantSection) &&
+            TryGetSection(adjutantSection, "Accounts", out accounts);
+
+        static bool TryGetSection(JsonElement parent, string name, out JsonElement section)
+        {
+            section = parent.ValueKind == JsonValueKind.Object
+                ? parent.EnumerateObject().FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).Value
+                : default;
+            return section.ValueKind != JsonValueKind.Undefined;
+        }
+    }
+
+    /// <summary>
+    /// Adds or replaces an account in appsettings.json. Call it after the last prompt: it reads the
+    /// file right before it writes, so that nothing saved while a prompt was open is lost.
+    /// </summary>
+    /// <param name="unprotectSecret">Decrypts a record's client secret, to compare it with a new one.</param>
+    public static async Task WriteAsync(
+        string configPath,
+        string accountId,
+        string displayName,
+        string provider,
+        List<string> domains,
+        int priority,
+        Dictionary<string, string> providerConfig,
+        AccountPermissions permissions,
+        Func<string, string>? unprotectSecret = null)
+    {
+        var config = Deserialize<Dictionary<string, object>>(await File.ReadAllTextAsync(configPath));
+
+        // Use the spelling that the file has. A second section would make it unloadable.
+        var adjutantKey = FindKey(config, "Adjutant");
+        var adjutantSection = config.TryGetValue(adjutantKey, out var section)
+            ? Deserialize<Dictionary<string, object>>(JsonSerializer.Serialize(section))
+            : [];
+        var accountsKey = FindKey(adjutantSection, "Accounts");
+        var accounts = adjutantSection.TryGetValue(accountsKey, out var list)
+            ? Deserialize<List<Dictionary<string, object>>>(JsonSerializer.Serialize(list))
+            : [];
+
+        var account = new Dictionary<string, object>
+        {
+            ["Id"] = accountId,
+            ["DisplayName"] = displayName,
+            ["Provider"] = provider,
+            ["Enabled"] = true,
+            ["Priority"] = priority,
+            ["Domains"] = domains,
+            ["ProviderConfig"] = providerConfig,
+            ["Permissions"] = PermissionPrompt.ToConfigNode(permissions)
+        };
+        AddOrReplace(accounts, accountId, account, adjutantSection, unprotectSecret);
+
+        adjutantSection[accountsKey] = accounts;
+        config[adjutantKey] = adjutantSection;
+        await ConfigFile.WriteAsync(configPath, JsonSerializer.Serialize(config, WriteOptions));
+
+        AnsiConsole.MarkupLine($"[green]✓ Configuration updated at {Markup.Escape(configPath)}[/]");
+        AnsiConsole.WriteLine();
+    }
+
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+
+    private static T Deserialize<T>(string json) where T : new() => JsonSerializer.Deserialize<T>(json) ?? new T();
+
+    private static string FindKey(Dictionary<string, object> section, string name) =>
+        section.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)) ?? name;
 
     /// <summary>
     /// Adds the account, or replaces the entry with the same ID. A replaced entry keeps its

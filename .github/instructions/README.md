@@ -9,14 +9,15 @@ High-level project overview and architecture summary for the adjutant project. R
 - What problem the project solves
 - Core capabilities and development phases
 - Architecture principles and technical stack
-- Smart routing and authentication approaches
+- Account selection and authentication
 - Project status and documentation structure
 
 ### [dotnet-guidelines.md](dotnet-guidelines.md)
 .NET development best practices and coding standards to follow throughout the project:
 - Async programming patterns (async/await, Task, CancellationToken)
 - Dependency injection over singletons
-- Logging and telemetry with ILogger and OpenTelemetry
+- Logging with ILogger
+- Testing with MSTest
 - Error handling and configuration management
 
 ### [patterns.md](patterns.md)
@@ -26,14 +27,14 @@ Common code patterns and examples used in the codebase:
 - Provider service pattern for adding new providers
 - Configuration loading and management
 - Async/await and error handling patterns
-- Logging and OpenTelemetry instrumentation
+- Logging
 - Testing patterns and naming conventions
 
 ### [build-test.md](build-test.md)
 Build, test, and environment setup instructions:
 - Prerequisites and building from source
 - Publishing self-contained executables
-- Testing approaches (manual and future infrastructure)
+- Running the tests
 - Platform-specific setup (Windows, Linux, macOS)
 - Configuration file setup and environment variables
 - Docker and Kubernetes deployment
@@ -46,7 +47,7 @@ Security best practices and guidelines:
 - OAuth scopes (minimal privilege)
 - Configuration security (no hardcoded secrets)
 - Input validation and sanitization
-- Privacy-first telemetry (no PII)
+- No personal data in logs
 - Error handling security
 - Dependency and network security
 - Code review security checklist

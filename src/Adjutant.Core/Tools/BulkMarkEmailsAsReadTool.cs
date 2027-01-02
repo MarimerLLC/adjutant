@@ -1,10 +1,8 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
 namespace Adjutant.Core.Tools;
@@ -18,9 +16,6 @@ public sealed class BulkMarkEmailsAsReadTool(
     IProviderServiceFactory providerFactory,
     ILogger<BulkMarkEmailsAsReadTool> logger)
 {
-    private const int MaxParallel = 10;
-    private const int MaxBatchSize = 50;
-
     [McpServerTool, Description("Mark multiple emails as read or unread in a single batch operation. More efficient than calling mark_email_as_read repeatedly.")]
     public async Task<string> BulkMarkEmailsAsRead(
         [Description("Array of emails to mark, each with 'accountId' and 'emailId'. Maximum 50 items. Obtain values from get_emails or search_emails.")] BulkEmailItem[] items,
@@ -29,73 +24,22 @@ public sealed class BulkMarkEmailsAsReadTool(
     {
         logger.LogInformation("Bulk marking emails as {ReadStatus}", isRead ? "read" : "unread");
 
-        if (items == null || items.Length == 0)
-            throw new McpException("items array must not be empty");
-
-        if (items.Length > MaxBatchSize)
-            throw new McpException($"Batch size {items.Length} exceeds maximum of {MaxBatchSize}");
-
-        // Validate all items have required fields
-        foreach (var item in items)
-        {
-            if (string.IsNullOrEmpty(item.AccountId) || string.IsNullOrEmpty(item.EmailId))
-                throw new McpException("Each item must have 'accountId' and 'emailId' fields");
-        }
-
-        try
-        {
-            // Resolve accounts once per unique accountId
-            var accounts = await ToolGuard.ResolveBulkAccountsAsync(accountRegistry, items);
-
-            // Per call, so one slow mail server does not hold up other batches
-            using var throttle = new SemaphoreSlim(MaxParallel);
-            var results = await Task.WhenAll(items.Select(async item =>
+        var (results, succeeded, failed) = await BulkEmailOperation.RunAsync(
+            items, accountRegistry, providerFactory, logger, "mark email", "bulk mark emails",
+            async (provider, item) =>
             {
-                await throttle.WaitAsync(cancellationToken);
-                try
-                {
-                    var (account, error) = accounts[item.AccountId];
-                    if (account is null)
-                        return new BulkResultItem(item.EmailId, item.AccountId, false, error);
+                await provider.MarkEmailAsReadAsync(item.AccountId, item.EmailId, isRead, cancellationToken);
+                return null;
+            },
+            cancellationToken);
 
-                    var provider = providerFactory.GetProvider(account.Provider);
-                    await provider.MarkEmailAsReadAsync(item.AccountId, item.EmailId, isRead, cancellationToken);
-                    return new BulkResultItem(item.EmailId, item.AccountId, true, null);
-                }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested) // a cancelled call ends, it has no failed items
-                {
-                    logger.LogError(ex, "Error marking email {EmailId} in account {AccountId}", item.EmailId, item.AccountId);
-                    return new BulkResultItem(item.EmailId, item.AccountId, false, ToolGuard.DescribeItemFailure("mark email", ex));
-                }
-                finally
-                {
-                    throttle.Release();
-                }
-            }));
-
-            var succeeded = results.Count(r => r.Success);
-            var failed = results.Count(r => !r.Success);
-
-            logger.LogInformation("Bulk mark as {ReadStatus} complete: {Succeeded} succeeded, {Failed} failed out of {Total}",
-                isRead ? "read" : "unread", succeeded, failed, results.Length);
-
-            return JsonSerializer.Serialize(new
-            {
-                totalRequested = results.Length,
-                succeeded,
-                failed,
-                isRead,
-                results = results.Select(r => r.Success
-                    ? new { r.EmailId, r.AccountId, r.Success, error = (string?)null }
-                    : new { r.EmailId, r.AccountId, r.Success, error = r.Error })
-            }, new JsonSerializerOptions { WriteIndented = true });
-        }
-        catch (Exception ex) when (ex is not McpException)
+        return ToolJson.Serialize(new
         {
-            logger.LogError(ex, "Error in bulk_mark_emails_as_read tool");
-            throw ToolGuard.Failure("bulk mark emails", ex);
-        }
+            totalRequested = results.Length,
+            succeeded,
+            failed,
+            isRead,
+            results = results.Select(r => new { r.EmailId, r.AccountId, r.Success, error = r.Error })
+        });
     }
-
-    private sealed record BulkResultItem(string EmailId, string AccountId, bool Success, string? Error);
 }

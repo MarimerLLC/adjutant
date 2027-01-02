@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Adjutant.Core.Utilities;
@@ -102,10 +101,7 @@ public sealed class GetCalendarEventDetailsTool(
             logger.LogInformation("Retrieved calendar event details for {EventId} from account {AccountId}",
                 eventId, accountId);
 
-            return JsonSerializer.Serialize(response, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(response);
         }
         catch (Exception ex) when (ex is not McpException)
         {

@@ -8,10 +8,14 @@ using Adjutant.Core.Services;
 namespace Adjutant.HttpServer.BlazorAdmin;
 
 /// <summary>
-/// Base form model with common fields across all providers.
+/// The fields of the add and edit forms, for all providers.
 /// </summary>
 public abstract class AccountFormBase
 {
+    public virtual string Id { get; set; } = "";
+
+    public string Provider { get; set; } = "";
+
     [Required(ErrorMessage = "Display name is required.")]
     public string DisplayName { get; set; } = "";
 
@@ -34,6 +38,66 @@ public abstract class AccountFormBase
     public bool CalendarWrite { get; set; } = true;
     public bool ContactsRead { get; set; } = true;
     public bool ContactsWrite { get; set; } = true;
+
+    // Microsoft 365 / Outlook.com
+    public string TenantId { get; set; } = "";
+    public string ClientId { get; set; } = "";
+
+    // Google
+    public string ClientSecret { get; set; } = "";
+
+    /// <summary>True when the account has a stored client secret.</summary>
+    public bool HasStoredSecret { get; protected set; }
+
+    // ICS
+    public string IcsUrl { get; set; } = "";
+    public int CacheTtlMinutes { get; set; } = 5;
+
+    // JSON
+    public string JsonSource { get; set; } = "local";
+    public string FilePath { get; set; } = "";
+    public string OneDrivePath { get; set; } = "";
+    public string AuthAccountId { get; set; } = "";
+    public int JsonCacheTtlMinutes { get; set; } = 15;
+    /// <summary>Local path or OneDrive path for contacts, depending on JsonSource.</summary>
+    public string ContactsPath { get; set; } = "";
+    /// <summary>Local path or OneDrive path for emails, depending on JsonSource.</summary>
+    public string EmailsPath { get; set; } = "";
+
+    // IMAP/SMTP. Defaults are Gmail-tuned but every value is overridable.
+    public string ImapHost { get; set; } = ImapProviderService.DefaultImapHost;
+    public int ImapPort { get; set; } = ImapProviderService.DefaultImapPort;
+    public string SmtpHost { get; set; } = ImapProviderService.DefaultSmtpHost;
+    public int SmtpPort { get; set; } = ImapProviderService.DefaultSmtpPort;
+    public string Username { get; set; } = "";
+
+    /// <summary>
+    /// A new password (IMAP, DAV, Exchange). The edit form never loads the stored one, so the
+    /// browser does not receive it. An empty field keeps the stored password, unless the account now
+    /// connects to another server (see <see cref="EditAccountFormModel.NeedsPasswordForNewServer"/>).
+    /// </summary>
+    public string Password { get; set; } = "";
+
+    /// <summary>True when the account has a stored password.</summary>
+    public virtual bool HasStoredPassword => false;
+
+    public string InboxFolder { get; set; } = ImapProviderService.DefaultInbox;
+    public string SentFolder { get; set; } = ImapProviderService.DefaultSent;
+    public string TrashFolder { get; set; } = ImapProviderService.DefaultTrash;
+    public string JunkFolder { get; set; } = ImapProviderService.DefaultJunk;
+
+    /// <summary>Optional Drafts folder for the draft tools; empty uses the server's SPECIAL-USE \Drafts folder.</summary>
+    public string DraftsFolder { get; set; } = "";
+
+    // On-premises Exchange (EWS). Username and Password are shared with IMAP/DAV.
+    public string EwsUrl { get; set; } = "";
+
+    // CalDAV / CardDAV
+    public string DavPreset { get; set; } = DavHostPolicy.PresetIcloud;
+    public string CalDavUrl { get; set; } = "";
+    public string CardDavUrl { get; set; } = "";
+    public bool EnableCalendar { get; set; } = true;
+    public bool EnableContacts { get; set; } = true;
 
     /// <summary>
     /// The provider record that the account uses, or empty when the provider settings are
@@ -88,7 +152,27 @@ public abstract class AccountFormBase
 
     /// <summary>Builds the account this form describes. Used both to save and, via
     /// <see cref="ProviderCapabilities"/>, to decide which permission toggles are meaningful.</summary>
-    public abstract AccountInfo ToAccountInfo(PasswordProtector? passwordProtector = null);
+    public virtual AccountInfo ToAccountInfo(PasswordProtector? passwordProtector = null)
+    {
+        var providerConfig = BuildProviderConfig(passwordProtector);
+        if (SelectedProvider is not null)
+            providerConfig = OwnProviderConfig(providerConfig, SelectedProvider);
+
+        return new AccountInfo
+        {
+            Id = Id,
+            Owner = Owner,
+            OrganizationId = OrganizationId,
+            DisplayName = DisplayName,
+            Provider = Provider,
+            ProviderId = StoredProviderId,
+            Domains = ParseDomains(),
+            Enabled = Enabled,
+            Priority = Priority,
+            Permissions = ToPermissions(),
+            ProviderConfig = providerConfig
+        };
+    }
 
     public AccountPermissions ToPermissions() => new()
     {
@@ -126,61 +210,11 @@ public abstract class AccountFormBase
     /// <summary>True when the provider offers the capability and it isn't read-only there.</summary>
     public bool SupportsWrite(string capability) =>
         ProviderCapabilities().Any(c => c.Name == capability && !c.ReadOnly);
-}
 
-/// <summary>
-/// Form model for creating a new account (includes Id and Provider selection).
-/// </summary>
-public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
-{
-    [Required(ErrorMessage = "Account ID is required.")]
-    [RegularExpression(@"^[a-z0-9][a-z0-9\-_]*$",
-        ErrorMessage = "Account ID must contain only lowercase letters, digits, hyphens, and underscores.")]
-    public string Id { get; set; } = "";
-
-    public string Provider { get; set; } = "";
-
-    // Microsoft 365 / Outlook.com
-    public string TenantId { get; set; } = "";
-    public string ClientId { get; set; } = "";
-
-    // Google
-    public string ClientSecret { get; set; } = "";
-
-    // ICS
-    public string IcsUrl { get; set; } = "";
-    public int CacheTtlMinutes { get; set; } = 5;
-
-    // JSON
-    public string JsonSource { get; set; } = "local";
-    public string FilePath { get; set; } = "";
-    public string OneDrivePath { get; set; } = "";
-    public string AuthAccountId { get; set; } = "";
-    public int JsonCacheTtlMinutes { get; set; } = 15;
-    /// <summary>Local path or OneDrive path for contacts, depending on JsonSource.</summary>
-    public string ContactsPath { get; set; } = "";
-    /// <summary>Local path or OneDrive path for emails, depending on JsonSource.</summary>
-    public string EmailsPath { get; set; } = "";
-
-    // IMAP/SMTP. Defaults are Gmail-tuned but every value is overridable.
-    public string ImapHost { get; set; } = ImapProviderService.DefaultImapHost;
-    public int ImapPort { get; set; } = ImapProviderService.DefaultImapPort;
-    public string SmtpHost { get; set; } = ImapProviderService.DefaultSmtpHost;
-    public int SmtpPort { get; set; } = ImapProviderService.DefaultSmtpPort;
-    public string Username { get; set; } = "";
-    public string Password { get; set; } = "";
-    public string InboxFolder { get; set; } = ImapProviderService.DefaultInbox;
-    public string SentFolder { get; set; } = ImapProviderService.DefaultSent;
-    public string TrashFolder { get; set; } = ImapProviderService.DefaultTrash;
-    public string JunkFolder { get; set; } = ImapProviderService.DefaultJunk;
-
-    /// <summary>Optional Drafts folder for the draft tools; empty uses the server's SPECIAL-USE \Drafts folder.</summary>
-    public string DraftsFolder { get; set; } = "";
-
-    // On-premises Exchange (EWS). Username and Password are shared with IMAP/DAV.
-    public string EwsUrl { get; set; } = "";
-
-    // CalDAV / CardDAV
+    /// <summary>
+    /// Resets the service URLs to the selected preset's defaults (blank for presets without
+    /// fixed endpoints), so credentials typed for the new preset never go to the old host.
+    /// </summary>
     public void ApplyDavPresetDefaults()
     {
         var config = new Dictionary<string, string>();
@@ -189,70 +223,16 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
         CardDavUrl = config.GetValueOrDefault("carddavUrl", "");
     }
 
-    /// <summary>
-    /// Sets <see cref="SelectedProvider"/> and clears the host fields that the form filled with
-    /// defaults, so a default host never goes to a record that does not allow it. The user
-    /// enters a host only when the record does not set one.
-    /// </summary>
-    public void SelectProviderRecord(ProviderDefinition? provider)
+    /// <summary>The account's own values, when it uses a provider record.</summary>
+    protected abstract Dictionary<string, string> OwnProviderConfig(
+        Dictionary<string, string> providerConfig, ProviderDefinition provider);
+
+    /// <summary>The client secret to store.</summary>
+    protected virtual string ClientSecretToStore() => ClientSecret;
+
+    protected Dictionary<string, string> BuildProviderConfig(PasswordProtector? passwordProtector) => Provider.ToLowerInvariant() switch
     {
-        SelectedProvider = provider;
-        ProviderId = provider?.Id ?? "";
-        if (provider is null)
-            return;
-
-        switch (ProviderTypes.Normalize(Provider))
-        {
-            case ProviderTypes.Imap:
-                ImapHost = "";
-                SmtpHost = "";
-                break;
-            case ProviderTypes.Dav:
-                DavPreset = provider.Settings.GetValueOrDefault("preset") ?? DavHostPolicy.PresetGeneric;
-                CalDavUrl = "";
-                CardDavUrl = "";
-                break;
-        }
-    }
-
-    public string DavPreset { get; set; } = DavHostPolicy.PresetIcloud;
-    public string CalDavUrl { get; set; } = "";
-    public string CardDavUrl { get; set; } = "";
-    public bool EnableCalendar { get; set; } = true;
-    public bool EnableContacts { get; set; } = true;
-
-    public override AccountInfo ToAccountInfo(PasswordProtector? passwordProtector = null)
-    {
-        var providerConfig = BuildProviderConfig(passwordProtector);
-
-        // With a record, the new account stores only its own values.
-        if (SelectedProvider is not null)
-            providerConfig = EffectiveProviderConfig.AccountOnly(providerConfig, SelectedProvider);
-
-        return new AccountInfo
-        {
-            Id = Id,
-            Owner = Owner,
-            OrganizationId = OrganizationId,
-            DisplayName = DisplayName,
-            Provider = Provider,
-            ProviderId = StoredProviderId,
-            Domains = ParseDomains(),
-            Enabled = Enabled,
-            Priority = Priority,
-            Permissions = ToPermissions(),
-            ProviderConfig = providerConfig
-        };
-    }
-
-    private Dictionary<string, string> BuildProviderConfig(PasswordProtector? passwordProtector) => Provider.ToLowerInvariant() switch
-    {
-        "microsoft365" => new()
-        {
-            ["TenantId"] = TenantId,
-            ["ClientId"] = ClientId
-        },
-        "outlook.com" => new()
+        "microsoft365" or "outlook.com" => new()
         {
             ["TenantId"] = TenantId,
             ["ClientId"] = ClientId
@@ -260,7 +240,7 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
         "google" => new()
         {
             ["ClientId"] = ClientId,
-            ["ClientSecret"] = ClientSecret
+            ["ClientSecret"] = ClientSecretToStore()
         },
         "ics" => new()
         {
@@ -275,7 +255,7 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
         _ => []
     };
 
-    private Dictionary<string, string> BuildDavProviderConfig(PasswordProtector? passwordProtector)
+    protected virtual Dictionary<string, string> BuildDavProviderConfig(PasswordProtector? passwordProtector)
     {
         var encryptedPassword = passwordProtector is not null
             ? passwordProtector.Protect(Password)
@@ -358,12 +338,45 @@ public class CreateAccountFormModel : AccountFormBase, IExchangeAccountForm
     }
 }
 
-/// <summary>The fields the Exchange (EWS) form section binds to, on both the add and edit models.</summary>
-public interface IExchangeAccountForm
+/// <summary>
+/// Form model for creating a new account (includes Id and Provider selection).
+/// </summary>
+public class CreateAccountFormModel : AccountFormBase
 {
-    string EwsUrl { get; set; }
-    string Username { get; set; }
-    string Password { get; set; }
+    [Required(ErrorMessage = "Account ID is required.")]
+    [RegularExpression(@"^[a-z0-9][a-z0-9\-_]*$",
+        ErrorMessage = "Account ID must contain only lowercase letters, digits, hyphens, and underscores.")]
+    public override string Id { get; set; } = "";
+
+    /// <summary>
+    /// Sets <see cref="SelectedProvider"/> and clears the host fields that the form filled with
+    /// defaults, so a default host never goes to a record that does not allow it. The user
+    /// enters a host only when the record does not set one.
+    /// </summary>
+    public void SelectProviderRecord(ProviderDefinition? provider)
+    {
+        SelectedProvider = provider;
+        ProviderId = provider?.Id ?? "";
+        if (provider is null)
+            return;
+
+        switch (ProviderTypes.Normalize(Provider))
+        {
+            case ProviderTypes.Imap:
+                ImapHost = "";
+                SmtpHost = "";
+                break;
+            case ProviderTypes.Dav:
+                DavPreset = provider.Settings.GetValueOrDefault("preset") ?? DavHostPolicy.PresetGeneric;
+                CalDavUrl = "";
+                CardDavUrl = "";
+                break;
+        }
+    }
+
+    protected override Dictionary<string, string> OwnProviderConfig(
+        Dictionary<string, string> providerConfig, ProviderDefinition provider) =>
+        EffectiveProviderConfig.AccountOnly(providerConfig, provider);
 }
 
 /// <summary>
@@ -383,78 +396,14 @@ internal static class ExchangeProviderConfig
 /// <summary>
 /// Form model for editing an existing account (Id and Provider are read-only).
 /// </summary>
-public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
+public class EditAccountFormModel : AccountFormBase
 {
-    public string Id { get; set; } = "";
-    public string Provider { get; set; } = "";
-
-    // Microsoft 365 / Outlook.com
-    public string TenantId { get; set; } = "";
-    public string ClientId { get; set; } = "";
-
-    // Google
-    /// <summary>
-    /// A new client secret. The form never loads the stored secret. An empty field keeps the
-    /// stored secret.
-    /// </summary>
-    public string ClientSecret { get; set; } = "";
-
-    /// <summary>True when the account has a stored client secret.</summary>
-    public bool HasStoredSecret { get; private set; }
-
-    // ICS
-    public string IcsUrl { get; set; } = "";
-    public int CacheTtlMinutes { get; set; } = 5;
-
-    // JSON
-    public string JsonSource { get; set; } = "local";
-    public string FilePath { get; set; } = "";
-    public string OneDrivePath { get; set; } = "";
-    public string AuthAccountId { get; set; } = "";
-    public int JsonCacheTtlMinutes { get; set; } = 15;
-    /// <summary>Local path or OneDrive path for contacts, depending on JsonSource.</summary>
-    public string ContactsPath { get; set; } = "";
-    /// <summary>Local path or OneDrive path for emails, depending on JsonSource.</summary>
-    public string EmailsPath { get; set; } = "";
-
-    // IMAP/SMTP
-    public string ImapHost { get; set; } = ImapProviderService.DefaultImapHost;
-    public int ImapPort { get; set; } = ImapProviderService.DefaultImapPort;
-    public string SmtpHost { get; set; } = ImapProviderService.DefaultSmtpHost;
-    public int SmtpPort { get; set; } = ImapProviderService.DefaultSmtpPort;
-    public string Username { get; set; } = "";
-    /// <summary>
-    /// A new password (IMAP, DAV, Exchange). The form never loads the stored one, so the browser
-    /// does not receive it. An empty field keeps the stored password, unless the account now
-    /// connects to another server (see <see cref="NeedsPasswordForNewServer"/>).
-    /// </summary>
-    public string Password { get; set; } = "";
-
-    /// <summary>True when the account has a stored password.</summary>
-    public bool HasStoredPassword => StoredPassword.Length > 0;
-
-    private string StoredPassword => _storedConfig.GetValueOrDefault("password", "");
-
-    public string InboxFolder { get; set; } = ImapProviderService.DefaultInbox;
-    public string SentFolder { get; set; } = ImapProviderService.DefaultSent;
-    public string TrashFolder { get; set; } = ImapProviderService.DefaultTrash;
-    public string JunkFolder { get; set; } = ImapProviderService.DefaultJunk;
-
-    /// <summary>Optional Drafts folder for the draft tools; empty uses the server's SPECIAL-USE \Drafts folder.</summary>
-    public string DraftsFolder { get; set; } = "";
-
-    // On-premises Exchange (EWS). Username and Password are shared with IMAP/DAV.
-    public string EwsUrl { get; set; } = "";
-
-    // CalDAV / CardDAV
-    public string DavPreset { get; set; } = DavHostPolicy.PresetIcloud;
-    public string CalDavUrl { get; set; } = "";
-    public string CardDavUrl { get; set; } = "";
-    public bool EnableCalendar { get; set; } = true;
-    public bool EnableContacts { get; set; } = true;
-
     // The ProviderConfig as stored, before the form changed it.
     private Dictionary<string, string> _storedConfig = new(StringComparer.OrdinalIgnoreCase);
+
+    public override bool HasStoredPassword => StoredPassword.Length > 0;
+
+    private string StoredPassword => _storedConfig.GetValueOrDefault("password", "");
 
     // The servers that the stored password already goes to.
     private HashSet<string> _storedServers = new(StringComparer.OrdinalIgnoreCase);
@@ -467,18 +416,6 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
     private string _loadedUsername = "";
     private string _loadedCalDavUrl = "";
     private string _loadedCardDavUrl = "";
-
-    /// <summary>
-    /// Resets the service URLs to the selected preset's defaults (blank for presets without
-    /// fixed endpoints), so credentials typed for the new preset never go to the old host.
-    /// </summary>
-    public void ApplyDavPresetDefaults()
-    {
-        var config = new Dictionary<string, string>();
-        DavHostPolicy.ApplyPreset(DavPreset, config);
-        CalDavUrl = config.GetValueOrDefault("caldavUrl", "");
-        CardDavUrl = config.GetValueOrDefault("carddavUrl", "");
-    }
 
     public static EditAccountFormModel FromAccountInfo(AccountInfo account)
     {
@@ -579,29 +516,21 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
         return model;
     }
 
+    protected override Dictionary<string, string> OwnProviderConfig(
+        Dictionary<string, string> providerConfig, ProviderDefinition provider) =>
+        KeepStoredProviderSettings(EffectiveProviderConfig.AccountOnly(providerConfig, provider));
+
     public override AccountInfo ToAccountInfo(PasswordProtector? passwordProtector = null)
     {
-        var providerConfig = BuildProviderConfig(passwordProtector);
-        if (SelectedProvider is not null)
-            providerConfig = KeepStoredProviderSettings(EffectiveProviderConfig.AccountOnly(providerConfig, SelectedProvider));
-        if (KeepsStoredPassword && !HasNewServer(providerConfig))
-            providerConfig["password"] = ProtectStored(passwordProtector);
-
-        return new AccountInfo
-        {
-            Id = Id,
-            Owner = Owner,
-            OrganizationId = OrganizationId,
-            DisplayName = DisplayName,
-            Provider = Provider,
-            ProviderId = StoredProviderId,
-            Domains = ParseDomains(),
-            Enabled = Enabled,
-            Priority = Priority,
-            Permissions = ToPermissions(),
-            ProviderConfig = providerConfig
-        };
+        var account = base.ToAccountInfo(passwordProtector);
+        if (KeepsStoredPassword && !HasNewServer(account.ProviderConfig))
+            account.ProviderConfig["password"] = ProtectStored(passwordProtector);
+        return account;
     }
+
+    /// <summary>The form never loads the stored secret, so an empty field keeps it.</summary>
+    protected override string ClientSecretToStore() =>
+        string.IsNullOrWhiteSpace(ClientSecret) ? _storedConfig.GetValueOrDefault("ClientSecret", "") : ClientSecret.Trim();
 
     /// <summary>
     /// Sets the record that the stored account uses, when the page loads. Its servers count as
@@ -671,64 +600,9 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
         return accountOwn;
     }
 
-    private Dictionary<string, string> BuildProviderConfig(PasswordProtector? passwordProtector) => Provider.ToLowerInvariant() switch
+    protected override Dictionary<string, string> BuildDavProviderConfig(PasswordProtector? passwordProtector)
     {
-        "microsoft365" => new()
-        {
-            ["TenantId"] = TenantId,
-            ["ClientId"] = ClientId
-        },
-        "outlook.com" => new()
-        {
-            ["TenantId"] = TenantId,
-            ["ClientId"] = ClientId
-        },
-        "google" => new()
-        {
-            ["ClientId"] = ClientId,
-            ["ClientSecret"] = string.IsNullOrWhiteSpace(ClientSecret)
-                ? _storedConfig.GetValueOrDefault("ClientSecret", "")
-                : ClientSecret.Trim()
-        },
-        "ics" => new()
-        {
-            ["IcsUrl"] = IcsUrl,
-            ["CacheTtlMinutes"] = CacheTtlMinutes.ToString()
-        },
-        "json" => BuildJsonProviderConfig(),
-        "imap" => BuildImapProviderConfig(passwordProtector),
-        "dav" or "caldav" or "carddav" => BuildDavProviderConfig(passwordProtector),
-        var p when ExchangeEwsProviderService.IsExchangeAccountType(p) =>
-            ExchangeProviderConfig.Build(EwsUrl, Username, Password, passwordProtector),
-        _ => []
-    };
-
-    private Dictionary<string, string> BuildDavProviderConfig(PasswordProtector? passwordProtector)
-    {
-        var encryptedPassword = passwordProtector is not null
-            ? passwordProtector.Protect(Password)
-            : Password;
-
-        var config = new Dictionary<string, string>
-        {
-            ["preset"] = string.IsNullOrWhiteSpace(DavPreset) ? DavHostPolicy.PresetGeneric : DavPreset,
-            ["username"] = Username,
-            ["password"] = encryptedPassword,
-            ["enableCalendar"] = EnableCalendar ? "true" : "false",
-            ["enableContacts"] = EnableContacts ? "true" : "false"
-        };
-
-        DavHostPolicy.ApplyPreset(config["preset"], config);
-
-        if (!string.IsNullOrWhiteSpace(CalDavUrl))
-            config["caldavUrl"] = CalDavUrl;
-        if (!string.IsNullOrWhiteSpace(CardDavUrl))
-            config["carddavUrl"] = CardDavUrl;
-
-        if (!EnableCalendar)
-            config.Remove("caldavUrl");
-        if (!EnableContacts)
-            config.Remove("carddavUrl");
+        var config = base.BuildDavProviderConfig(passwordProtector);
 
         var sameAccount = DavPreset == _loadedDavPreset && Username == _loadedUsername;
         if (EnableCalendar && sameAccount && CalDavUrl == _loadedCalDavUrl && _calendarHomeSet.Length > 0)
@@ -736,58 +610,6 @@ public class EditAccountFormModel : AccountFormBase, IExchangeAccountForm
         if (EnableContacts && sameAccount && CardDavUrl == _loadedCardDavUrl && _addressbookHomeSet.Length > 0)
             config["addressbookHomeSet"] = _addressbookHomeSet;
 
-        return config;
-    }
-
-    private Dictionary<string, string> BuildImapProviderConfig(PasswordProtector? passwordProtector)
-    {
-        var encryptedPassword = passwordProtector is not null
-            ? passwordProtector.Protect(Password)
-            : Password;
-
-        return new Dictionary<string, string>
-        {
-            ["imapHost"] = ImapHost,
-            ["imapPort"] = ImapPort.ToString(),
-            ["smtpHost"] = SmtpHost,
-            ["smtpPort"] = SmtpPort.ToString(),
-            ["username"] = Username,
-            ["password"] = encryptedPassword,
-            ["inboxFolder"] = InboxFolder,
-            ["sentFolder"] = SentFolder,
-            ["trashFolder"] = TrashFolder,
-            ["junkFolder"] = JunkFolder
-        }.WithOptional("draftsFolder", DraftsFolder);
-    }
-
-    private Dictionary<string, string> BuildJsonProviderConfig()
-    {
-        var config = new Dictionary<string, string> { ["source"] = JsonSource };
-
-        if (JsonSource == "local")
-        {
-            config["filePath"] = FilePath;
-            if (!string.IsNullOrWhiteSpace(ContactsPath))
-                config["contactsFilePath"] = ContactsPath;
-            if (!string.IsNullOrWhiteSpace(EmailsPath))
-                config["emailsFilePath"] = EmailsPath;
-        }
-        else
-        {
-            config["oneDrivePath"] = OneDrivePath;
-            if (!string.IsNullOrWhiteSpace(AuthAccountId))
-                config["authAccountId"] = AuthAccountId;
-            else if (!string.IsNullOrWhiteSpace(ClientId))
-                config["clientId"] = ClientId;
-            if (!string.IsNullOrWhiteSpace(TenantId))
-                config["tenantId"] = TenantId;
-            if (!string.IsNullOrWhiteSpace(ContactsPath))
-                config["contactsOneDrivePath"] = ContactsPath;
-            if (!string.IsNullOrWhiteSpace(EmailsPath))
-                config["emailsOneDrivePath"] = EmailsPath;
-        }
-
-        config["cacheTtlMinutes"] = JsonCacheTtlMinutes.ToString();
         return config;
     }
 

@@ -13,7 +13,8 @@ internal static class TestData
         Dictionary<string, string>? providerConfig = null,
         AccountPermissions? permissions = null,
         string? owner = null,
-        string organizationId = AccountInfo.DefaultOrganizationId)
+        string organizationId = AccountInfo.DefaultOrganizationId,
+        int priority = 0)
     {
         return new AccountInfo
         {
@@ -23,6 +24,7 @@ internal static class TestData
             DisplayName = displayName,
             Provider = provider,
             Enabled = enabled,
+            Priority = priority,
             Domains = domains ?? ["example.com"],
             Permissions = permissions ?? AccountPermissions.All,
             ProviderConfig = providerConfig ?? new Dictionary<string, string>

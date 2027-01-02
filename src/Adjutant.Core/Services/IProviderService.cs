@@ -3,10 +3,15 @@ using Adjutant.Core.Models;
 namespace Adjutant.Core.Services;
 
 /// <summary>
-/// Base interface for all provider services (M365, Google, Outlook.com)
+/// Base interface for all provider services. A provider implements only what it supports; the
+/// rest keeps the default here, which throws <see cref="NotSupportedException"/>. The tools check
+/// the account's capabilities first (<see cref="AccountCapabilities"/>), so MCP clients don't reach it.
 /// </summary>
 public interface IProviderService
 {
+    private static NotSupportedException Unsupported(string operation) =>
+        new($"This account's provider does not support {operation}.");
+
     // Email operations
     /// <param name="folder">
     /// Folder to list: an alias (<c>inbox</c>, <c>archive</c>, <c>trash</c>, <c>spam</c>,
@@ -24,7 +29,8 @@ public interface IProviderService
         string? folder = null,
         bool flaggedOnly = false,
         bool pinnedOnly = false,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email");
     
     Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
         string accountId, 
@@ -35,12 +41,14 @@ public interface IProviderService
         string? folder = null,
         bool flaggedOnly = false,
         bool pinnedOnly = false,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email");
     
     Task<EmailMessage?> GetEmailDetailsAsync(
         string accountId,
         string emailId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email");
 
     /// <summary>
     /// Fetches the raw bytes of one attachment on a received email.
@@ -53,7 +61,8 @@ public interface IProviderService
         string accountId,
         string emailId,
         string attachmentId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email attachments");
     
     Task<string> SendEmailAsync(
         string accountId,
@@ -66,16 +75,17 @@ public interface IProviderService
         string? textBody = null,
         string? htmlBody = null,
         List<string>? bcc = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("sending email");
 
-    // Draft operations. Providers without email throw NotSupportedException; the tools check
-    // the account's capabilities first, so that is never reached from MCP.
+    // Draft operations
 
     /// <summary>Saves a new message to the Drafts folder without sending it.</summary>
     Task<DraftWriteResult> CreateDraftAsync(
         string accountId,
         DraftContent draft,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email drafts");
 
     /// <summary>
     /// Saves a reply, reply-all or forward of <paramref name="emailId"/> as a draft, threaded with
@@ -88,7 +98,8 @@ public interface IProviderService
         DraftResponseKind kind,
         DraftContent draft,
         bool includeOriginalAttachments = true,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email drafts");
 
     /// <summary>
     /// Replaces the parts of a draft that <paramref name="changes"/> sets. Throws
@@ -98,13 +109,15 @@ public interface IProviderService
         string accountId,
         string draftId,
         DraftContent changes,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email drafts");
 
     /// <summary>Discards a draft. Throws <see cref="NotADraftException"/> when the id is not a draft.</summary>
     Task DeleteDraftAsync(
         string accountId,
         string draftId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email drafts");
 
     /// <summary>
     /// Sends a draft exactly as it is stored now, including edits a person made. Throws
@@ -116,18 +129,21 @@ public interface IProviderService
         string accountId,
         string draftId,
         string? marker = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("email drafts");
 
     Task DeleteEmailAsync(
         string accountId,
         string emailId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("deleting email");
 
     Task MarkEmailAsReadAsync(
         string accountId,
         string emailId,
         bool isRead,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("marking email as read");
 
     /// <summary>
     /// Sets or clears the follow-up flag (Gmail: the star) on an email.
@@ -136,7 +152,8 @@ public interface IProviderService
         string accountId,
         string emailId,
         bool isFlagged,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("flagging email");
 
     /// <summary>
     /// Pins an email to the top of its folder in Outlook, or unpins it. Providers without pins
@@ -157,12 +174,14 @@ public interface IProviderService
         string accountId,
         string emailId,
         string destinationFolder,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("moving email");
 
     // Calendar operations
     Task<IEnumerable<CalendarInfo>> ListCalendarsAsync(
         string accountId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("calendars");
     
     /// <summary>
     /// Returns the events that overlap [<paramref name="startDate"/>, <paramref name="endDate"/>).
@@ -176,13 +195,15 @@ public interface IProviderService
         DateTime? startDate = null,
         DateTime? endDate = null,
         int count = 50,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("calendars");
     
     Task<CalendarEvent?> GetCalendarEventDetailsAsync(
         string accountId,
         string calendarId,
         string eventId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("calendars");
     
     /// <param name="recurrence">An RRULE (see <c>RecurrenceRule.Parse</c>); null for a single event.</param>
     /// <param name="notifyAttendees">Send invitations to attendees where the provider allows the choice.</param>
@@ -199,7 +220,8 @@ public interface IProviderService
         bool isAllDay = false,
         string? recurrence = null,
         bool notifyAttendees = true,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("changing calendar events");
 
     /// <summary>
     /// Changes the given fields; null leaves a field as it is. An empty <paramref name="location"/>
@@ -224,13 +246,15 @@ public interface IProviderService
         string? body = null,
         string? recurrence = null,
         bool notifyAttendees = true,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("changing calendar events");
     
     Task DeleteEventAsync(
         string accountId,
         string calendarId,
         string eventId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("changing calendar events");
 
     Task RespondToEventAsync(
         string accountId,
@@ -238,24 +262,28 @@ public interface IProviderService
         string eventId,
         string response,
         string? comment = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("responding to calendar events");
 
     // Contact operations
     Task<IEnumerable<Contact>> GetContactsAsync(
         string accountId,
         int count = 50,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("contacts");
 
     Task<IEnumerable<Contact>> SearchContactsAsync(
         string accountId,
         string query,
         int count = 50,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("contacts");
 
     Task<Contact?> GetContactDetailsAsync(
         string accountId,
         string contactId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("contacts");
 
     Task<string> CreateContactAsync(
         string accountId,
@@ -267,7 +295,8 @@ public interface IProviderService
         string? jobTitle = null,
         string? companyName = null,
         string? notes = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("changing contacts");
 
     Task UpdateContactAsync(
         string accountId,
@@ -281,10 +310,12 @@ public interface IProviderService
         string? companyName = null,
         string? notes = null,
         string? etag = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("changing contacts");
 
     Task DeleteContactAsync(
         string accountId,
         string contactId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default)
+        => throw Unsupported("changing contacts");
 }

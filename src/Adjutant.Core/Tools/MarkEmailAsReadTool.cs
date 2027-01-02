@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,10 +49,7 @@ public sealed class MarkEmailAsReadTool(
             logger.LogInformation("Marked email {EmailId} as {ReadStatus} in account {AccountId}",
                 emailId, isRead ? "read" : "unread", accountId);
 
-            return JsonSerializer.Serialize(response, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(response);
         }
         catch (Exception ex) when (ex is not McpException)
         {

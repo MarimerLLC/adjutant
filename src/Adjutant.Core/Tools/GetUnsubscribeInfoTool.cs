@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,11 +41,11 @@ public sealed class GetUnsubscribeInfoTool(
 
             if (email.UnsubscribeInfo == null)
             {
-                return JsonSerializer.Serialize(new
+                return ToolJson.Serialize(new
                 {
                     hasUnsubscribe = false,
                     message = "This email does not contain List-Unsubscribe headers"
-                }, new JsonSerializerOptions { WriteIndented = true });
+                });
             }
 
             var info = email.UnsubscribeInfo;
@@ -63,7 +62,7 @@ public sealed class GetUnsubscribeInfoTool(
             logger.LogInformation("Retrieved unsubscribe info for {EmailId} from account {AccountId}",
                 emailId, accountId);
 
-            return JsonSerializer.Serialize(response, new JsonSerializerOptions { WriteIndented = true });
+            return ToolJson.Serialize(response);
         }
         catch (Exception ex) when (ex is not McpException)
         {

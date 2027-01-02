@@ -61,10 +61,7 @@ public class AddOutlookComAccountCommand : AsyncCommand<AddOutlookComAccountComm
         AnsiConsole.WriteLine();
 
         // Prompt for account details
-        var accountId = AnsiConsole.Prompt(
-            new TextPrompt<string>("[green]Account ID[/] (e.g., 'personal-outlook'):")
-                .ValidationErrorMessage("[red]Account ID is required[/]")
-                .Validate(id => !string.IsNullOrWhiteSpace(id)));
+        var accountId = AccountConfigurationEntry.PromptForId("'personal-outlook'");
 
         var displayName = AnsiConsole.Prompt(
             new TextPrompt<string>("[green]Display Name[/] (e.g., 'Personal Outlook'):")
@@ -132,65 +129,8 @@ public class AddOutlookComAccountCommand : AsyncCommand<AddOutlookComAccountComm
 
             var permissions = PermissionPrompt.Prompt("outlook.com", providerConfig);
 
-            // Read the file only now, after the last prompt, so that nothing saved meanwhile is lost
-            var jsonString = await File.ReadAllTextAsync(configPath);
-            var jsonDoc = JsonDocument.Parse(jsonString);
-            var root = jsonDoc.RootElement;
-
-            // Create mutable dictionary from JSON
-            var configDict = JsonSerializer.Deserialize<Dictionary<string, object>>(root.GetRawText())
-                ?? new Dictionary<string, object>();
-
-            // Get or create Adjutant section
-            Dictionary<string, object> adjutantSection;
-            if (configDict.TryGetValue("Adjutant", out var adjutantObj))
-            {
-                var sectionJson = JsonSerializer.Serialize(adjutantObj);
-                adjutantSection = JsonSerializer.Deserialize<Dictionary<string, object>>(sectionJson)
-                    ?? new Dictionary<string, object>();
-            }
-            else
-            {
-                adjutantSection = new Dictionary<string, object>();
-            }
-
-            // Get or create Accounts array within Adjutant section
-            var accounts = new List<Dictionary<string, object>>();
-            if (adjutantSection.TryGetValue("Accounts", out var accountsObj))
-            {
-                var accountsJson = JsonSerializer.Serialize(accountsObj);
-                accounts = JsonSerializer.Deserialize<List<Dictionary<string, object>>>(accountsJson)
-                    ?? new List<Dictionary<string, object>>();
-            }
-
-            // Create new account config
-            var newAccount = new Dictionary<string, object>
-            {
-                { "id", accountId },
-                { "displayName", displayName },
-                { "provider", "outlook.com" },
-                { "enabled", true },
-                { "priority", priority },
-                { "domains", domainList },
-                { "providerConfig", providerConfig },
-                { "permissions", PermissionPrompt.ToConfigNode(permissions) }
-            };
-
-            AccountConfigurationEntry.AddOrReplace(accounts, accountId, newAccount, adjutantSection);
-
-            adjutantSection["Accounts"] = accounts;
-            configDict["Adjutant"] = adjutantSection;
-
-            // Write back to file with formatting
-            var options = new JsonSerializerOptions
-            {
-                WriteIndented = true
-            };
-            var updatedJson = JsonSerializer.Serialize(configDict, options);
-            await ConfigFile.WriteAsync(configPath, updatedJson);
-
-            AnsiConsole.MarkupLine($"[green]✓ Configuration updated at {configPath}[/]");
-            AnsiConsole.WriteLine();
+            await AccountConfigurationEntry.WriteAsync(
+                configPath, accountId, displayName, "outlook.com", domainList, priority, providerConfig, permissions);
 
             // Display summary
             var table = new Table();

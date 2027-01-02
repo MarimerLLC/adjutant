@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,77 +33,27 @@ public sealed class SearchContactsTool(
         // A failed account is reported here rather than being indistinguishable from one with no data.
         var warnings = new List<object>();
 
-        List<AccountInfo> validAccounts;
-        if (string.IsNullOrEmpty(accountId))
-        {
-            validAccounts = ToolGuard.GetFanOutAccounts(accountRegistry, warnings);
-            if (validAccounts.Count > 0)
-            {
-                // Skip accounts without contact-read permission (and providers with no contacts
-                // at all) rather than fanning out into a NotSupportedException.
-                validAccounts = ToolGuard.FilterByPermission(
-                    validAccounts, AccountPermission.ContactsRead, logger, "search_contacts");
-                if (validAccounts.Count == 0)
-                    throw ToolGuard.NoPermittedAccounts(AccountPermission.ContactsRead);
-            }
-        }
-        else
-        {
-            validAccounts = new List<AccountInfo>
-            {
-                await ToolGuard.RequireAccountAsync(accountRegistry, accountId, AccountPermission.ContactsRead)
-            };
-        }
+        var validAccounts = await AccountQuery.SelectAccountsAsync(
+            accountRegistry, accountId, AccountPermission.ContactsRead, warnings, logger, "search_contacts");
 
         try
         {
-            var tasks = validAccounts.Select(async account =>
-            {
-                try
-                {
-                    var provider = providerFactory.GetProvider(account!.Provider);
-                    var contacts = await provider.SearchContactsAsync(account.Id, query, count, cancellationToken);
-                    return contacts;
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Error searching contacts in account {AccountId}", account!.Id);
-                    lock (warnings)
-                    {
-                        warnings.Add(new { accountId = account.Id, error = ToolGuard.DescribeAccountFailure(ex, "contacts") });
-                    }
-                    return Enumerable.Empty<Contact>();
-                }
-            });
-
-            var results = await Task.WhenAll(tasks);
-            var allContacts = results.SelectMany(c => c)
+            var allContacts = (await AccountQuery.RunAsync(
+                validAccounts, providerFactory, warnings, logger, "search_contacts", "contacts",
+                (provider, account) => provider.SearchContactsAsync(account.Id, query, count, cancellationToken)))
                 .OrderBy(c => c.DisplayName)
                 .ToList();
 
             var response = new
             {
-                contacts = allContacts.Select(c => new
-                {
-                    id = c.Id,
-                    accountId = c.AccountId,
-                    displayName = c.DisplayName,
-                    addressBookName = c.AddressBookName,
-                    emailAddresses = c.EmailAddresses.Select(e => e.Address),
-                    phoneNumbers = c.PhoneNumbers.Select(p => p.Number),
-                    companyName = c.CompanyName,
-                    jobTitle = c.JobTitle
-                }),
+                contacts = allContacts.Select(ToolJson.ContactListItem),
                 warnings = warnings.Count > 0 ? warnings : null
             };
 
             logger.LogInformation("Found {Count} contacts matching the search from {AccountCount} accounts",
                 allContacts.Count, validAccounts.Count);
 
-            return JsonSerializer.Serialize(response, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(response);
         }
         catch (Exception ex) when (ex is not McpException)
         {

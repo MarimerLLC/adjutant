@@ -1,4 +1,3 @@
-using Adjutant.Core.Prompts;
 using Adjutant.Core.Providers;
 using Adjutant.Core.Providers.Dav;
 using Adjutant.Core.Security;
@@ -104,45 +103,6 @@ public static class ServiceCollectionExtensions
                 "and MaxBytesPerOwner and MaxTotalBytes must be at least MaxBytesPerAttachment.")
             .ValidateOnStart();
         services.AddSingleton<IAttachmentStore, InMemoryAttachmentStore>();
-
-        // Register MCP tools (method-based pattern - just register the classes)
-        services.AddSingleton<ListAccountsTool>();
-        services.AddSingleton<GetGuideTool>();
-        services.AddSingleton<GetEmailsTool>();
-        services.AddSingleton<GetEmailDetailsTool>();
-        services.AddSingleton<GetEmailAttachmentTool>();
-        services.AddSingleton<SearchEmailsTool>();
-        services.AddSingleton<SendEmailTool>();
-        services.AddSingleton<EmailDraftTools>();
-        services.AddSingleton<DeleteEmailTool>();
-        services.AddSingleton<MarkEmailAsReadTool>();
-        services.AddSingleton<FlagEmailTool>();
-        services.AddSingleton<PinEmailTool>();
-        services.AddSingleton<MoveEmailTool>();
-        services.AddSingleton<BulkDeleteEmailsTool>();
-        services.AddSingleton<BulkMarkEmailsAsReadTool>();
-        services.AddSingleton<BulkMoveEmailsTool>();
-        services.AddSingleton<ListCalendarsTool>();
-        services.AddSingleton<GetCalendarEventsTool>();
-        services.AddSingleton<GetCalendarEventDetailsTool>();
-        services.AddSingleton<CreateEventTool>();
-        services.AddSingleton<UpdateEventTool>();
-        services.AddSingleton<FindAvailableTimesTool>();
-        services.AddSingleton<DeleteEventTool>();
-        services.AddSingleton<RespondToEventTool>();
-        services.AddSingleton<GetUnsubscribeInfoTool>();
-        services.AddSingleton<UnsubscribeFromEmailTool>();
-        services.AddSingleton<GetContactsTool>();
-        services.AddSingleton<SearchContactsTool>();
-        services.AddSingleton<GetContactDetailsTool>();
-        services.AddSingleton<CreateContactTool>();
-        services.AddSingleton<UpdateContactTool>();
-        services.AddSingleton<DeleteContactTool>();
-
-        // Register MCP prompts
-        services.AddSingleton<CalendarPrompts>();
-        services.AddSingleton<EmailPrompts>();
-        services.AddSingleton<ContactPrompts>();
 
         return services;
     }

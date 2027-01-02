@@ -11,11 +11,12 @@ using GraphContact = Microsoft.Graph.Models.Contact;
 namespace Adjutant.Core.Providers;
 
 /// <summary>
-/// Microsoft 365 provider service with MSAL authentication integration
+/// Microsoft Graph provider for Microsoft 365 accounts, and the base of
+/// <see cref="OutlookComProviderService"/>. The logger's category tells the two apart.
 /// </summary>
 public class M365ProviderService : IM365ProviderService
 {
-    private readonly ILogger<M365ProviderService> _logger;
+    private readonly ILogger _logger;
     private readonly IM365AuthenticationService _authService;
     private readonly IAccountRegistry _accountRegistry;
 
@@ -23,6 +24,14 @@ public class M365ProviderService : IM365ProviderService
 
     public M365ProviderService(
         ILogger<M365ProviderService> logger,
+        IM365AuthenticationService authService,
+        IAccountRegistry accountRegistry)
+        : this((ILogger)logger, authService, accountRegistry)
+    {
+    }
+
+    protected M365ProviderService(
+        ILogger logger,
         IM365AuthenticationService authService,
         IAccountRegistry accountRegistry)
     {
@@ -43,36 +52,20 @@ public class M365ProviderService : IM365ProviderService
             throw new ProviderOperationException($"Account '{accountId}' not found in registry");
         }
 
-        if (!account.ProviderConfig.TryGetValue("tenantId", out var tenantId) ||
-            !account.ProviderConfig.TryGetValue("clientId", out var clientId))
+        account.ProviderConfig.TryGetValue("tenantId", out var tenantId);
+        account.ProviderConfig.TryGetValue("clientId", out var clientId);
+
+        if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(clientId))
         {
             _logger.LogError("Account {AccountId} missing tenantId or clientId in configuration", accountId);
             throw new ProviderOperationException($"Account '{accountId}' is missing tenantId or clientId in its configuration");
         }
 
-        // Use the scopes this account was actually consented for, if recorded; otherwise
-        // fall back to the historical default so existing configs keep working unchanged.
-        var scopes = DefaultScopes;
-        if (account.ProviderConfig.TryGetValue("scopes", out var scopesValue) &&
-            !string.IsNullOrWhiteSpace(scopesValue))
-        {
-            var parsedScopes = scopesValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parsedScopes.Length > 0)
-            {
-                scopes = parsedScopes;
-            }
-            else
-            {
-                _logger.LogWarning(
-                    "Account {AccountId} has a 'scopes' value with no valid entries; falling back to default scopes.",
-                    accountId);
-            }
-        }
-
+        // The scopes the account (or its provider record) limits it to; else the defaults.
         var token = await _authService.GetTokenSilentlyAsync(
             tenantId,
             clientId,
-            scopes,
+            AccountScopes.Resolve(account, DefaultScopes),
             accountId,
             cancellationToken);
 
@@ -137,12 +130,12 @@ public class M365ProviderService : IM365ProviderService
                 }
             }
 
-            _logger.LogInformation("Retrieved {Count} emails from M365 account {AccountId}", result.Count, accountId);
+            _logger.LogInformation("Retrieved {Count} emails from account {AccountId}", result.Count, accountId);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error fetching emails from M365 account {AccountId}", accountId);
+            _logger.LogError(ex, "Error fetching emails from account {AccountId}", accountId);
             throw;
         }
     }
@@ -165,7 +158,7 @@ public class M365ProviderService : IM365ProviderService
             var authProvider = new BearerTokenAuthenticationProvider(token);
             var graphClient = new GraphServiceClient(authProvider);
 
-            _logger.LogDebug("Searching M365 emails with queryLength: {QueryLength}, fromDate: {FromDate}, toDate: {ToDate}", 
+            _logger.LogDebug("Searching emails with queryLength: {QueryLength}, fromDate: {FromDate}, toDate: {ToDate}", 
                 query.Length, fromDate, toDate);
 
             var folderId = folder is null ? null : MailFolderAliases.ToGraphDestinationId(folder);
@@ -205,13 +198,13 @@ public class M365ProviderService : IM365ProviderService
                 });
             }
 
-            _logger.LogInformation("Search returned {Count} emails from M365 account {AccountId} for a query of {QueryLength} chars",
+            _logger.LogInformation("Search returned {Count} emails from account {AccountId} for a query of {QueryLength} chars",
                 result.Count, accountId, query.Length);
             return result.OrderByDescending(e => e.ReceivedDateTime);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error searching emails from M365 account {AccountId} with a query of {QueryLength} chars", accountId, query.Length);
+            _logger.LogError(ex, "Error searching emails from account {AccountId} with a query of {QueryLength} chars", accountId, query.Length);
             throw;
         }
     }
@@ -281,7 +274,7 @@ public class M365ProviderService : IM365ProviderService
                 UnsubscribeInfo = Utilities.UnsubscribeHeaderParser.Parse(listUnsubscribe, listUnsubscribePost)
             };
 
-            _logger.LogInformation("Retrieved email details for {EmailId} from M365 account {AccountId}", emailId, accountId);
+            _logger.LogInformation("Retrieved email details for {EmailId} from account {AccountId}", emailId, accountId);
             return result;
         }
         catch (ODataError ex) when (ex.ResponseStatusCode == 404)
@@ -291,7 +284,7 @@ public class M365ProviderService : IM365ProviderService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error getting email details for {EmailId} from M365 account {AccountId}", emailId, accountId);
+            _logger.LogError(ex, "Error getting email details for {EmailId} from account {AccountId}", emailId, accountId);
             throw;
         }
     }
@@ -361,7 +354,7 @@ public class M365ProviderService : IM365ProviderService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error fetching attachment {AttachmentId} on {EmailId} from M365 account {AccountId}",
+            _logger.LogError(ex, "Error fetching attachment {AttachmentId} on {EmailId} from account {AccountId}",
                 attachmentId, emailId, accountId);
             throw;
         }
@@ -454,14 +447,14 @@ public class M365ProviderService : IM365ProviderService
                 SaveToSentItems = true
             }, cancellationToken: cancellationToken);
 
-            _logger.LogInformation("Email sent successfully from M365 account {AccountId}", accountId);
+            _logger.LogInformation("Email sent successfully from account {AccountId}", accountId);
 
             // SendMail doesn't return a message ID, so we return a confirmation
             return $"sent-{DateTime.UtcNow:yyyyMMddHHmmss}";
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error sending email from M365 account {AccountId}", accountId);
+            _logger.LogError(ex, "Error sending email from account {AccountId}", accountId);
             throw;
         }
     }
@@ -476,7 +469,7 @@ public class M365ProviderService : IM365ProviderService
     {
         var graph = await CreateGraphClientAsync(accountId, cancellationToken);
         var result = await GraphMailDrafts.CreateAsync(graph, draft, cancellationToken);
-        _logger.LogInformation("Created draft in M365 account {AccountId}", accountId);
+        _logger.LogInformation("Created draft in account {AccountId}", accountId);
         return result;
     }
 
@@ -487,7 +480,7 @@ public class M365ProviderService : IM365ProviderService
         var graph = await CreateGraphClientAsync(accountId, cancellationToken);
         var result = await GraphMailDrafts.CreateResponseAsync(
             graph, emailId, kind, draft, includeOriginalAttachments, cancellationToken);
-        _logger.LogInformation("Created {Kind} draft in M365 account {AccountId}", kind, accountId);
+        _logger.LogInformation("Created {Kind} draft in account {AccountId}", kind, accountId);
         return result;
     }
 
@@ -510,7 +503,7 @@ public class M365ProviderService : IM365ProviderService
     {
         var graph = await CreateGraphClientAsync(accountId, cancellationToken);
         var id = await GraphMailDrafts.SendAsync(graph, draftId, marker, cancellationToken);
-        _logger.LogInformation("Sent draft from M365 account {AccountId}", accountId);
+        _logger.LogInformation("Sent draft from account {AccountId}", accountId);
         return id;
     }
 
@@ -528,11 +521,11 @@ public class M365ProviderService : IM365ProviderService
 
             await graphClient.Me.Messages[emailId].DeleteAsync(cancellationToken: cancellationToken);
             
-            _logger.LogInformation("Deleted email {EmailId} from M365 account {AccountId}", emailId, accountId);
+            _logger.LogInformation("Deleted email {EmailId} from account {AccountId}", emailId, accountId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error deleting email {EmailId} from M365 account {AccountId}", emailId, accountId);
+            _logger.LogError(ex, "Error deleting email {EmailId} from account {AccountId}", emailId, accountId);
             throw;
         }
     }
@@ -557,12 +550,12 @@ public class M365ProviderService : IM365ProviderService
 
             await graphClient.Me.Messages[emailId].PatchAsync(message, cancellationToken: cancellationToken);
             
-            _logger.LogInformation("Marked email {EmailId} as {ReadStatus} for M365 account {AccountId}", 
+            _logger.LogInformation("Marked email {EmailId} as {ReadStatus} for account {AccountId}", 
                 emailId, isRead ? "read" : "unread", accountId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error marking email {EmailId} as {ReadStatus} for M365 account {AccountId}", 
+            _logger.LogError(ex, "Error marking email {EmailId} as {ReadStatus} for account {AccountId}", 
                 emailId, isRead ? "read" : "unread", accountId);
             throw;
         }
@@ -581,12 +574,12 @@ public class M365ProviderService : IM365ProviderService
             var graphClient = new GraphServiceClient(new BearerTokenAuthenticationProvider(token));
             await GraphMailFlags.SetAsync(graphClient, emailId, isFlagged, cancellationToken);
 
-            _logger.LogInformation("Set flag of email {EmailId} to {IsFlagged} for M365 account {AccountId}",
+            _logger.LogInformation("Set flag of email {EmailId} to {IsFlagged} for account {AccountId}",
                 emailId, isFlagged, accountId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error setting flag of email {EmailId} to {IsFlagged} for M365 account {AccountId}",
+            _logger.LogError(ex, "Error setting flag of email {EmailId} to {IsFlagged} for account {AccountId}",
                 emailId, isFlagged, accountId);
             throw;
         }
@@ -605,12 +598,12 @@ public class M365ProviderService : IM365ProviderService
             var graphClient = new GraphServiceClient(new BearerTokenAuthenticationProvider(token));
             await GraphMailPins.SetAsync(graphClient, emailId, isPinned, cancellationToken);
 
-            _logger.LogInformation("Set pin of email {EmailId} to {IsPinned} for M365 account {AccountId}",
+            _logger.LogInformation("Set pin of email {EmailId} to {IsPinned} for account {AccountId}",
                 emailId, isPinned, accountId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error setting pin of email {EmailId} to {IsPinned} for M365 account {AccountId}",
+            _logger.LogError(ex, "Error setting pin of email {EmailId} to {IsPinned} for account {AccountId}",
                 emailId, isPinned, accountId);
             throw;
         }
@@ -639,7 +632,7 @@ public class M365ProviderService : IM365ProviderService
                 DestinationId = destinationId
             }, cancellationToken: cancellationToken);
             
-            _logger.LogInformation("Moved email {EmailId} to folder '{Folder}' for M365 account {AccountId}", 
+            _logger.LogInformation("Moved email {EmailId} to folder '{Folder}' for account {AccountId}", 
                 emailId, destinationId, accountId);
 
             // Graph gives the message a new ID in its new folder.
@@ -647,7 +640,7 @@ public class M365ProviderService : IM365ProviderService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error moving email {EmailId} to folder '{Folder}' for M365 account {AccountId}", 
+            _logger.LogError(ex, "Error moving email {EmailId} to folder '{Folder}' for account {AccountId}", 
                 emailId, destinationFolder, accountId);
             throw;
         }
@@ -687,12 +680,12 @@ public class M365ProviderService : IM365ProviderService
                 }
             }
 
-            _logger.LogInformation("Retrieved {Count} calendars from M365 account {AccountId}", result.Count, accountId);
+            _logger.LogInformation("Retrieved {Count} calendars from account {AccountId}", result.Count, accountId);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error listing calendars from M365 account {AccountId}", accountId);
+            _logger.LogError(ex, "Error listing calendars from account {AccountId}", accountId);
             throw;
         }
     }
@@ -772,12 +765,12 @@ public class M365ProviderService : IM365ProviderService
                 }
             }
 
-            _logger.LogInformation("Retrieved {Count} events from M365 account {AccountId}", result.Count, accountId);
+            _logger.LogInformation("Retrieved {Count} events from account {AccountId}", result.Count, accountId);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error getting calendar events from M365 account {AccountId}", accountId);
+            _logger.LogError(ex, "Error getting calendar events from account {AccountId}", accountId);
             throw;
         }
     }
@@ -859,7 +852,7 @@ public class M365ProviderService : IM365ProviderService
                 LastModifiedDateTime = evt.LastModifiedDateTime?.DateTime
             };
 
-            _logger.LogInformation("Retrieved event details for {EventId} from M365 account {AccountId}", eventId, accountId);
+            _logger.LogInformation("Retrieved event details for {EventId} from account {AccountId}", eventId, accountId);
             return result;
         }
         catch (ODataError ex) when (ex.ResponseStatusCode == 404)
@@ -869,7 +862,7 @@ public class M365ProviderService : IM365ProviderService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error getting calendar event details for {EventId} from M365 account {AccountId}", eventId, accountId);
+            _logger.LogError(ex, "Error getting calendar event details for {EventId} from account {AccountId}", eventId, accountId);
             throw;
         }
     }
@@ -979,17 +972,6 @@ public class M365ProviderService : IM365ProviderService
         };
     }
 
-    private static string? MapOnlineMeetingProvider(OnlineMeetingProviderType? provider)
-    {
-        return provider switch
-        {
-            OnlineMeetingProviderType.TeamsForBusiness => "teamsForBusiness",
-            OnlineMeetingProviderType.SkypeForBusiness => "skypeForBusiness",
-            OnlineMeetingProviderType.SkypeForConsumer => "skypeForConsumer",
-            _ => null
-        };
-    }
-
     private static string? FormatRecurrencePattern(PatternedRecurrence? recurrence)
     {
         if (recurrence?.Pattern == null)
@@ -1053,12 +1035,12 @@ public class M365ProviderService : IM365ProviderService
             var graphClient = new GraphServiceClient(new BearerTokenAuthenticationProvider(token));
             var result = await GraphEventWriter.CreateAsync(graphClient, calendarId, subject, start, end,
                 location, attendees, body, timeZone, isAllDay, recurrence, cancellationToken);
-            _logger.LogInformation("Created event {EventId} in M365 account {AccountId}", result.EventId, accountId);
+            _logger.LogInformation("Created event {EventId} in account {AccountId}", result.EventId, accountId);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error creating event in M365 account {AccountId}", accountId);
+            _logger.LogError(ex, "Error creating event in account {AccountId}", accountId);
             throw;
         }
     }
@@ -1086,12 +1068,12 @@ public class M365ProviderService : IM365ProviderService
             var graphClient = new GraphServiceClient(new BearerTokenAuthenticationProvider(token));
             var result = await GraphEventWriter.UpdateAsync(graphClient, eventId, subject, start, end,
                 location, attendees, timeZone, isAllDay, body, recurrence, cancellationToken);
-            _logger.LogInformation("Updated event {EventId} in M365 account {AccountId}", result.EventId, accountId);
+            _logger.LogInformation("Updated event {EventId} in account {AccountId}", result.EventId, accountId);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error updating event {EventId} in M365 account {AccountId}", eventId, accountId);
+            _logger.LogError(ex, "Error updating event {EventId} in account {AccountId}", eventId, accountId);
             throw;
         }
     }
@@ -1111,11 +1093,11 @@ public class M365ProviderService : IM365ProviderService
 
             await graphClient.Me.Events[eventId].DeleteAsync(cancellationToken: cancellationToken);
             
-            _logger.LogInformation("Deleted event {EventId} from M365 account {AccountId}", eventId, accountId);
+            _logger.LogInformation("Deleted event {EventId} from account {AccountId}", eventId, accountId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error deleting event {EventId} from M365 account {AccountId}", eventId, accountId);
+            _logger.LogError(ex, "Error deleting event {EventId} from account {AccountId}", eventId, accountId);
             throw;
         }
     }
@@ -1149,7 +1131,7 @@ public class M365ProviderService : IM365ProviderService
                             SendResponse = true
                         },
                         cancellationToken: cancellationToken);
-                    _logger.LogInformation("Accepted event {EventId} for M365 account {AccountId}", eventId, accountId);
+                    _logger.LogInformation("Accepted event {EventId} for account {AccountId}", eventId, accountId);
                     break;
 
                 case "tentative":
@@ -1161,7 +1143,7 @@ public class M365ProviderService : IM365ProviderService
                             SendResponse = true
                         },
                         cancellationToken: cancellationToken);
-                    _logger.LogInformation("Tentatively accepted event {EventId} for M365 account {AccountId}", eventId, accountId);
+                    _logger.LogInformation("Tentatively accepted event {EventId} for account {AccountId}", eventId, accountId);
                     break;
 
                 case "decline":
@@ -1173,7 +1155,7 @@ public class M365ProviderService : IM365ProviderService
                             SendResponse = true
                         },
                         cancellationToken: cancellationToken);
-                    _logger.LogInformation("Declined event {EventId} for M365 account {AccountId}", eventId, accountId);
+                    _logger.LogInformation("Declined event {EventId} for account {AccountId}", eventId, accountId);
                     break;
 
                 default:
@@ -1182,7 +1164,7 @@ public class M365ProviderService : IM365ProviderService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error responding to event {EventId} for M365 account {AccountId}", eventId, accountId);
+            _logger.LogError(ex, "Error responding to event {EventId} for account {AccountId}", eventId, accountId);
             throw;
         }
     }
@@ -1217,12 +1199,12 @@ public class M365ProviderService : IM365ProviderService
                 }
             }
 
-            _logger.LogInformation("Retrieved {Count} contacts from M365 account {AccountId}", result.Count, accountId);
+            _logger.LogInformation("Retrieved {Count} contacts from account {AccountId}", result.Count, accountId);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error fetching contacts from M365 account {AccountId}", accountId);
+            _logger.LogError(ex, "Error fetching contacts from account {AccountId}", accountId);
             throw;
         }
     }
@@ -1243,13 +1225,13 @@ public class M365ProviderService : IM365ProviderService
             var contacts = await GraphContactSearch.FindAsync(graphClient, query, count, cancellationToken);
             var result = contacts.Select(c => MapGraphContact(c, accountId)).ToList();
 
-            _logger.LogInformation("Search returned {Count} contacts from M365 account {AccountId} for a query of {QueryLength} chars",
+            _logger.LogInformation("Search returned {Count} contacts from account {AccountId} for a query of {QueryLength} chars",
                 result.Count, accountId, query.Length);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error searching contacts from M365 account {AccountId} with a query of {QueryLength} chars", accountId, query.Length);
+            _logger.LogError(ex, "Error searching contacts from account {AccountId} with a query of {QueryLength} chars", accountId, query.Length);
             throw;
         }
     }
@@ -1274,7 +1256,7 @@ public class M365ProviderService : IM365ProviderService
             }
 
             var result = MapGraphContact(contact, accountId);
-            _logger.LogInformation("Retrieved contact details for {ContactId} from M365 account {AccountId}", contactId, accountId);
+            _logger.LogInformation("Retrieved contact details for {ContactId} from account {AccountId}", contactId, accountId);
             return result;
         }
         catch (ODataError ex) when (ex.ResponseStatusCode == 404)
@@ -1284,7 +1266,7 @@ public class M365ProviderService : IM365ProviderService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error getting contact details for {ContactId} from M365 account {AccountId}", contactId, accountId);
+            _logger.LogError(ex, "Error getting contact details for {ContactId} from account {AccountId}", contactId, accountId);
             throw;
         }
     }
@@ -1338,12 +1320,12 @@ public class M365ProviderService : IM365ProviderService
             var created = await graphClient.Me.Contacts.PostAsync(newContact, cancellationToken: cancellationToken);
             var contactId = created?.Id ?? string.Empty;
 
-            _logger.LogInformation("Created contact {ContactId} in M365 account {AccountId}", contactId, accountId);
+            _logger.LogInformation("Created contact {ContactId} in account {AccountId}", contactId, accountId);
             return contactId;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error creating contact in M365 account {AccountId}", accountId);
+            _logger.LogError(ex, "Error creating contact in account {AccountId}", accountId);
             throw;
         }
     }
@@ -1400,11 +1382,11 @@ public class M365ProviderService : IM365ProviderService
 
             await graphClient.Me.Contacts[contactId].PatchAsync(contactUpdate, cancellationToken: cancellationToken);
 
-            _logger.LogInformation("Updated contact {ContactId} in M365 account {AccountId}", contactId, accountId);
+            _logger.LogInformation("Updated contact {ContactId} in account {AccountId}", contactId, accountId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error updating contact {ContactId} in M365 account {AccountId}", contactId, accountId);
+            _logger.LogError(ex, "Error updating contact {ContactId} in account {AccountId}", contactId, accountId);
             throw;
         }
     }
@@ -1423,11 +1405,11 @@ public class M365ProviderService : IM365ProviderService
 
             await graphClient.Me.Contacts[contactId].DeleteAsync(cancellationToken: cancellationToken);
 
-            _logger.LogInformation("Deleted contact {ContactId} from M365 account {AccountId}", contactId, accountId);
+            _logger.LogInformation("Deleted contact {ContactId} from account {AccountId}", contactId, accountId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error deleting contact {ContactId} from M365 account {AccountId}", contactId, accountId);
+            _logger.LogError(ex, "Error deleting contact {ContactId} from account {AccountId}", contactId, accountId);
             throw;
         }
     }

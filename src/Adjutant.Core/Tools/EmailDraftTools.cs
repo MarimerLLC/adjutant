@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Configuration;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
@@ -26,8 +25,6 @@ public sealed class EmailDraftTools(
     IOptionsMonitor<AdjutantConfiguration> configuration,
     ILogger<EmailDraftTools> logger)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-
     private const string AttachmentsDescription =
         "Optional file attachments as a JSON array, as for send_email. Each item sets EITHER \"attachmentId\" (from POST /attachments or get_email_attachment in stash mode) OR \"base64Content\" with \"name\". Total decoded payload must stay under 25 MB. Exchange (EWS) accounts do not support attachments.";
 
@@ -202,7 +199,7 @@ public sealed class EmailDraftTools(
             var provider = providerFactory.GetProvider(account.Provider);
             await provider.DeleteDraftAsync(account.Id, draftId, cancellationToken);
             logger.LogInformation("Deleted draft in account {AccountId}", account.Id);
-            return JsonSerializer.Serialize(new { success = true, accountId = account.Id, draftId }, JsonOptions);
+            return ToolJson.Serialize(new { success = true, accountId = account.Id, draftId });
         }
         catch (Exception ex) when (ex is not McpException)
         {
@@ -228,7 +225,7 @@ public sealed class EmailDraftTools(
             cancellationToken.ThrowIfCancellationRequested();
             var messageId = await provider.SendDraftAsync(account.Id, draftId, MarkerName, CancellationToken.None);
             logger.LogInformation("Sent draft from account {AccountId}", account.Id);
-            return JsonSerializer.Serialize(new { success = true, messageId, accountUsed = account.Id }, JsonOptions);
+            return ToolJson.Serialize(new { success = true, messageId, accountUsed = account.Id });
         }
         catch (Exception ex) when (ex is not McpException)
         {
@@ -259,7 +256,7 @@ public sealed class EmailDraftTools(
             var provider = providerFactory.GetProvider(account.Provider);
             var result = await write(provider);
             logger.LogInformation("Draft written in account {AccountId} ({Action})", account.Id, action);
-            return JsonSerializer.Serialize(new
+            return ToolJson.Serialize(new
             {
                 success = true,
                 accountId = account.Id,
@@ -267,7 +264,7 @@ public sealed class EmailDraftTools(
                 emailId = result.EmailId,
                 webLink = result.WebLink,
                 threaded = result.Threaded
-            }, JsonOptions);
+            });
         }
         catch (Exception ex) when (ex is not McpException)
         {

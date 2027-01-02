@@ -48,15 +48,15 @@ public class McpAccountScopeTests
         const string error = "This credential is not authorized for account 'excluded'.";
 
         var read = await Assert.ThrowsExactlyAsync<McpAccountAccessException>(() =>
-            services.GetRequiredService<GetEmailDetailsTool>().GetEmailDetails("excluded", "message"));
+            ActivatorUtilities.CreateInstance<GetEmailDetailsTool>(services).GetEmailDetails("excluded", "message"));
         var search = await Assert.ThrowsExactlyAsync<McpAccountAccessException>(() =>
-            services.GetRequiredService<SearchEmailsTool>().SearchEmails("query", "excluded"));
+            ActivatorUtilities.CreateInstance<SearchEmailsTool>(services).SearchEmails("query", "excluded"));
         var send = await Assert.ThrowsExactlyAsync<McpAccountAccessException>(() =>
-            services.GetRequiredService<SendEmailTool>().SendEmail(["recipient@example.com"], "Subject", accountId: "excluded"));
+            ActivatorUtilities.CreateInstance<SendEmailTool>(services).SendEmail(["recipient@example.com"], "Subject", accountId: "excluded"));
         var calendar = await Assert.ThrowsExactlyAsync<McpAccountAccessException>(() =>
-            services.GetRequiredService<DeleteEventTool>().DeleteEvent("event", "excluded"));
+            ActivatorUtilities.CreateInstance<DeleteEventTool>(services).DeleteEvent("event", "excluded"));
         var contacts = await Assert.ThrowsExactlyAsync<McpAccountAccessException>(() =>
-            services.GetRequiredService<DeleteContactTool>().DeleteContact("excluded", "contact"));
+            ActivatorUtilities.CreateInstance<DeleteContactTool>(services).DeleteContact("excluded", "contact"));
 
         Assert.AreEqual(error, read.Message);
         Assert.AreEqual(error, search.Message);
@@ -86,18 +86,18 @@ public class McpAccountScopeTests
             TestData.CreateAccount(id: "disabled", provider: "google", enabled: false),
             TestData.CreateAccount(id: "allowed", domains: ["other.example"]));
 
-        using var listing = JsonDocument.Parse(await services.GetRequiredService<ListAccountsTool>().ListAccounts(includeDisabled: true));
+        using var listing = JsonDocument.Parse(await ActivatorUtilities.CreateInstance<ListAccountsTool>(services).ListAccounts(includeDisabled: true));
         var accounts = listing.RootElement.GetProperty("accounts");
         Assert.AreEqual(1, accounts.GetArrayLength());
         Assert.AreEqual("allowed", accounts[0].GetProperty("accountId").GetString());
 
-        using var search = JsonDocument.Parse(await services.GetRequiredService<SearchEmailsTool>().SearchEmails("test"));
+        using var search = JsonDocument.Parse(await ActivatorUtilities.CreateInstance<SearchEmailsTool>(services).SearchEmails("test"));
         var emails = search.RootElement.GetProperty("emails");
         Assert.AreEqual(1, emails.GetArrayLength());
         Assert.AreEqual("allowed", emails[0].GetProperty("accountId").GetString());
         Assert.IsFalse(search.RootElement.TryGetProperty("warnings", out var warnings) && warnings.ValueKind != JsonValueKind.Null);
 
-        using var send = JsonDocument.Parse(await services.GetRequiredService<SendEmailTool>().SendEmail(["recipient@example.com"], "Subject"));
+        using var send = JsonDocument.Parse(await ActivatorUtilities.CreateInstance<SendEmailTool>(services).SendEmail(["recipient@example.com"], "Subject"));
         Assert.AreEqual("allowed", send.RootElement.GetProperty("accountUsed").GetString());
 
         var adminAccounts = await services.GetRequiredService<IAccountRegistry>().GetAllAccountsAsync();
@@ -117,7 +117,7 @@ public class McpAccountScopeTests
         using var services = CreateServices(factory,
             TestData.CreateAccount(id: "excluded", provider: "google"),
             TestData.CreateAccount(id: "allowed"));
-        using var result = JsonDocument.Parse(await services.GetRequiredService<BulkDeleteEmailsTool>().BulkDeleteEmails(
+        using var result = JsonDocument.Parse(await ActivatorUtilities.CreateInstance<BulkDeleteEmailsTool>(services).BulkDeleteEmails(
         [
             new() { AccountId = "excluded", EmailId = "excluded-message" },
             new() { AccountId = "allowed", EmailId = "allowed-message" }

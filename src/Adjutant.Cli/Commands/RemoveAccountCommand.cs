@@ -74,8 +74,7 @@ public class RemoveAccountCommand : AsyncCommand<RemoveAccountCommand.Settings>
             var root = jsonDoc.RootElement;
 
             // Look for Adjutant.Accounts in the config
-            if (!root.TryGetProperty("Adjutant", out var adjutantElement) ||
-                !adjutantElement.TryGetProperty("Accounts", out var accountsElement))
+            if (!AccountConfigurationEntry.TryGetAccounts(root, out var adjutantElement, out var accountsElement))
             {
                 AnsiConsole.MarkupLine("[red]Error: No accounts configured.[/]");
                 return 1;
@@ -337,10 +336,11 @@ public class RemoveAccountCommand : AsyncCommand<RemoveAccountCommand.Settings>
     /// </summary>
     internal static async Task RemoveAccountFromConfigAsync(string configPath, string accountId)
     {
-        var root = JsonNode.Parse(await File.ReadAllTextAsync(configPath));
+        // The section names can have any case in a hand-written file.
+        var root = JsonNode.Parse(await File.ReadAllTextAsync(configPath), new JsonNodeOptions { PropertyNameCaseInsensitive = true });
         var accounts = root?["Adjutant"]?["Accounts"] as JsonArray;
         var account = accounts?.OfType<JsonObject>().FirstOrDefault(a =>
-            AccountConfigJson.AsString(JsonSerializer.SerializeToElement(a["Id"] ?? a["id"])) == accountId);
+            AccountConfigJson.AsString(JsonSerializer.SerializeToElement(a["Id"])) == accountId);
         if (account is null)
             return;
 

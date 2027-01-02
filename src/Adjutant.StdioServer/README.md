@@ -45,7 +45,7 @@ dotnet run --project src/Adjutant.StdioServer
 Or after building:
 
 ```bash
-dotnet src/Adjutant.StdioServer/bin/Debug/net9.0/Adjutant.StdioServer.dll
+dotnet src/Adjutant.StdioServer/bin/Debug/net10.0/Adjutant.StdioServer.dll
 ```
 
 ## Publishing
@@ -124,7 +124,7 @@ To add calendar-specific tools, create a tool class and register it:
 
 1. Create a tool class with `[McpServerToolType]` attribute
 2. Add tool methods with `[McpServerTool]` attribute
-3. Register in Program.cs: `.WithTools<YourToolClass>()`
+3. Register it in `McpServerBuilderExtensions.WithAdjutantTools` in `Adjutant.Core`: `.WithTools<YourToolClass>()`
 
 See the ModelContextProtocol.NET documentation for more details.
 

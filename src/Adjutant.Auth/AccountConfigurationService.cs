@@ -260,20 +260,6 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
         return Task.CompletedTask;
     }
 
-    public async Task<bool> AccountExistsAsync(string accountId, CancellationToken ct = default)
-    {
-        await ConfigFile.Lock.WaitAsync(ct);
-        try
-        {
-            var (_, accountsArray) = await ReadConfigAsync(ct);
-            return FindAccountIndex(accountsArray, accountId) >= 0;
-        }
-        finally
-        {
-            ConfigFile.Lock.Release();
-        }
-    }
-
     // ── Private helpers ──────────────────────────────────────────────
 
     private static string GetConfigPath()
@@ -359,18 +345,8 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
     /// </summary>
     private static string? GetStringProperty(JsonObject? obj, string pascalName)
     {
-        if (obj is null) return null;
-
-        // Try PascalCase
-        if (obj[pascalName] is JsonNode pascal)
-            return pascal.GetValue<string>();
-
-        // Try camelCase
         var camelName = char.ToLowerInvariant(pascalName[0]) + pascalName[1..];
-        if (obj[camelName] is JsonNode camel)
-            return camel.GetValue<string>();
-
-        return null;
+        return AsString(obj?[pascalName] ?? obj?[camelName]);
     }
 
     /// <summary>
@@ -398,7 +374,7 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
         to.Remove("AdminDisabled");
         to.Remove("AdminDisabledBy");
         to.Remove("AdminDisabledUtc");
-        if (GetBoolProperty(from, "AdminDisabled") != true)
+        if (!bool.TryParse(GetStringProperty(from, "AdminDisabled"), out var disabled) || !disabled)
             return;
 
         to["AdminDisabled"] = true;
@@ -447,29 +423,6 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
         return obj;
     }
 
-    /// <summary>
-    /// Reads the optional Permissions block. Any flag the file omits defaults to granted, so
-    /// configs written before permissions existed keep every capability they had.
-    /// </summary>
-    private static AccountPermissions GetPermissionsProperty(JsonObject? obj)
-    {
-        var node = obj?["Permissions"]?.AsObject() ?? obj?["permissions"]?.AsObject();
-        if (node is null)
-            return AccountPermissions.All;
-
-        var permissions = AccountPermissions.All;
-        foreach (var permission in AccountPermissions.AllPermissions)
-        {
-            var granted = GetBoolProperty(node, ToPascal(AccountPermissions.ToPropertyName(permission)));
-            if (granted is not null)
-                permissions = permissions.With(permission, granted.Value);
-        }
-        return permissions;
-    }
-
-    private static string ToPascal(string camelName) =>
-        char.ToUpperInvariant(camelName[0]) + camelName[1..];
-
     private static JsonObject DictionaryToNode(Dictionary<string, string> dict)
     {
         var obj = new JsonObject();
@@ -481,99 +434,18 @@ public sealed partial class AccountConfigurationService : IAccountConfigurationS
     }
 
     /// <summary>
-    /// Parses a JsonArray of accounts into a list of AccountInfo objects.
-    /// Handles both PascalCase and camelCase properties.
+    /// Reads the accounts as the server and the CLI do. Entries without an ID, a name or a
+    /// provider are left out.
     /// </summary>
-    private static List<AccountInfo> ParseAccounts(JsonArray accountsArray)
-    {
-        var results = new List<AccountInfo>();
+    private static List<AccountInfo> ParseAccounts(JsonArray accountsArray) =>
+        accountsArray.OfType<JsonObject>()
+            .Where(obj => GetStringProperty(obj, "Id") is not null && GetStringProperty(obj, "DisplayName") is not null &&
+                          GetStringProperty(obj, "Provider") is not null)
+            .Select(ParseAccount)
+            .ToList();
 
-        foreach (var node in accountsArray)
-        {
-            var obj = node?.AsObject();
-            if (obj is null) continue;
-
-            var id = GetStringProperty(obj, "Id");
-            var displayName = GetStringProperty(obj, "DisplayName");
-            var provider = GetStringProperty(obj, "Provider");
-
-            if (id is null || displayName is null || provider is null)
-                continue;
-
-            var enabled = GetBoolProperty(obj, "Enabled") ?? true;
-            var priority = GetIntProperty(obj, "Priority") ?? 0;
-            var domains = GetStringListProperty(obj, "Domains");
-            var permissions = GetPermissionsProperty(obj);
-            var providerConfig = GetStringDictProperty(obj, "ProviderConfig");
-
-            results.Add(new AccountInfo
-            {
-                Id = id,
-                Owner = GetStringProperty(obj, "Owner"),
-                OrganizationId = GetStringProperty(obj, "OrganizationId") ?? AccountInfo.DefaultOrganizationId,
-                DisplayName = displayName,
-                Provider = provider,
-                ProviderId = GetStringProperty(obj, "ProviderId"),
-                ConfirmedProvider = ParseConfirmedProvider(obj),
-                Enabled = enabled,
-                AdminDisabled = GetBoolProperty(obj, "AdminDisabled") ?? false,
-                AdminDisabledBy = GetStringProperty(obj, "AdminDisabledBy"),
-                AdminDisabledUtc = DateTimeOffset.TryParse(GetStringProperty(obj, "AdminDisabledUtc"),
-                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var disabledAt)
-                    ? disabledAt
-                    : null,
-                Priority = priority,
-                Domains = domains,
-                Permissions = permissions,
-                ProviderConfig = providerConfig
-            });
-        }
-
-        return results;
-    }
-
-    private static bool? GetBoolProperty(JsonObject? obj, string pascalName)
-    {
-        if (obj is null) return null;
-        var camelName = char.ToLowerInvariant(pascalName[0]) + pascalName[1..];
-        if (obj[pascalName] is JsonNode p) return p.GetValue<bool>();
-        if (obj[camelName] is JsonNode c) return c.GetValue<bool>();
-        return null;
-    }
-
-    private static int? GetIntProperty(JsonObject? obj, string pascalName)
-    {
-        if (obj is null) return null;
-        var camelName = char.ToLowerInvariant(pascalName[0]) + pascalName[1..];
-        if (obj[pascalName] is JsonNode p) return p.GetValue<int>();
-        if (obj[camelName] is JsonNode c) return c.GetValue<int>();
-        return null;
-    }
-
-    private static List<string> GetStringListProperty(JsonObject? obj, string pascalName)
-    {
-        if (obj is null) return [];
-        var camelName = char.ToLowerInvariant(pascalName[0]) + pascalName[1..];
-        var arr = obj[pascalName]?.AsArray() ?? obj[camelName]?.AsArray();
-        if (arr is null) return [];
-        return arr.Select(n => n?.GetValue<string>()).Where(s => s is not null).ToList()!;
-    }
-
-    private static Dictionary<string, string> GetStringDictProperty(JsonObject? obj, string pascalName)
-    {
-        if (obj is null) return [];
-        var camelName = char.ToLowerInvariant(pascalName[0]) + pascalName[1..];
-        var dictObj = obj[pascalName]?.AsObject() ?? obj[camelName]?.AsObject();
-        if (dictObj is null) return [];
-
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var prop in dictObj)
-        {
-            if (prop.Value is not null)
-                result[prop.Key] = prop.Value.GetValue<string>();
-        }
-        return result;
-    }
+    private static AccountInfo ParseAccount(JsonObject account) =>
+        AccountConfigJson.ReadAccount(account.ToDictionary(p => p.Key, p => JsonSerializer.SerializeToElement(p.Value)));
 
     /// <summary>
     /// Stops everything that could still write tokens for the account: running sign-ins first,

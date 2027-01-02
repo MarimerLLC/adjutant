@@ -57,12 +57,7 @@ public class AddExchangeAccountCommand : AsyncCommand<AddExchangeAccountCommand.
         AnsiConsole.MarkupLine($"[dim]Using configuration: {configPath}[/]");
         AnsiConsole.WriteLine();
 
-        var accountId = AnsiConsole.Prompt(
-            new TextPrompt<string>("[green]Account ID[/] (e.g., 'work-exchange'):")
-                .Validate(id => !string.IsNullOrWhiteSpace(id) &&
-                                System.Text.RegularExpressions.Regex.IsMatch(id, @"^[a-z0-9][a-z0-9\-_]*$")
-                    ? ValidationResult.Success()
-                    : ValidationResult.Error("Use lowercase letters, digits, hyphens, underscores.")));
+        var accountId = AccountConfigurationEntry.PromptForId("'work-exchange'");
 
         var displayName = AnsiConsole.Prompt(
             new TextPrompt<string>("[green]Display Name[/] (e.g., 'Work Exchange'):")
@@ -114,7 +109,7 @@ public class AddExchangeAccountCommand : AsyncCommand<AddExchangeAccountCommand.
 
         try
         {
-            await AddDavAccountCommand.WriteAccountAsync(
+            await AccountConfigurationEntry.WriteAsync(
                 configPath, accountId, displayName, Provider, domains, priority, providerConfig, permissions);
 
             var table = new Table();

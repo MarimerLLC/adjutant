@@ -213,11 +213,14 @@ when you have already inspected the email and decided how to proceed.
 
 ### `get_contextual_email_summary(topics?, countPerAccount=50, unreadOnly=false, includeBodyPreview=false, maxSamplesPerCluster=5)`
 
-Heavyweight: fans out across all accounts, clusters by topic
-(meetings, financial, action-required, support, etc.), detects emails
+Heavyweight: fans out across all accounts, groups by topic with fixed
+keyword lists (meetings, financial, action-required, support, etc.) or
+your own `topics` (comma-separated, one search each), lists emails
 that may have been sent to the wrong account ("mismatches"), and
 profiles each account's "persona" (top sender domains, primary
-topics). Use for daily/weekly triage, not for routine lookups.
+topics). It matches words, not meaning: regroup the samples yourself
+when a topic looks wrong. Use for daily/weekly triage, not for routine
+lookups.
 
 ## Prompt shortcuts
 

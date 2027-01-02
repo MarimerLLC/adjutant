@@ -534,7 +534,7 @@ cacheHelper.RegisterCache(app.UserTokenCache);
 #### Google Accounts
 
 **FileDataStore with File Permissions**:
-- **Storage**: JSON files in `~/.credentials/adjutant/{accountId}/`
+- **Storage**: JSON files in `google/{accountId}/` in the [data directory](configuration.md#configuration-location)
 - **Current State**: ⚠️ Plaintext JSON (access/refresh tokens)
 - **Permissions**: Restricted to current user (0600)
 - **Isolation**: Separate directory per account
@@ -673,7 +673,6 @@ public addresses:
 **Use environment variables instead**:
 ```bash
 # Secure approaches:
-export ADJUTANT_Router__ApiKey="sk-..."
 export ADJUTANT_Accounts__0__Configuration__ClientSecret="GOCSPX-..."
 
 # Or use a secrets management service:
@@ -720,27 +719,10 @@ chmod 644 appsettings.json  # Read by owner, readable by others (no secrets)
 
 # Token caches
 chmod 600 msal_cache_*.bin  # Read/write by owner only
-chmod 700 ~/.credentials/adjutant/  # Directory access by owner only
+chmod 700 ~/.local/share/Adjutant/google/  # Directory access by owner only
 ```
 
 ## API Key Protection
-
-### Router Backend API Keys
-
-**Never log API keys**:
-```csharp
-// BAD
-_logger.LogInformation($"Using API key: {apiKey}");
-
-// GOOD
-_logger.LogInformation("Router backend initialized");
-```
-
-**Redact in telemetry**:
-```csharp
-activity?.SetTag("router.backend", "openai");
-// DON'T: activity?.SetTag("router.api_key", apiKey);
-```
 
 ### Client Secrets (Google)
 
@@ -761,66 +743,12 @@ export ADJUTANT_Google_ClientSecret="GOCSPX-..."
 }
 ```
 
-## Telemetry Data Privacy
+## Log Privacy
 
-### Redaction Strategy
-
-**Enabled by default** in [telemetry configuration](telemetry.md):
-
-```json
-{
-  "telemetry": {
-    "redaction": {
-      "enabled": true,
-      "redactEmailContent": true,
-      "redactTokens": true,
-      "redactPii": true
-    }
-  }
-}
-```
-
-### What Gets Redacted
-
-**Always Redacted**:
-- Access tokens
-- Refresh tokens
-- Client secrets
-- API keys
-
-**Redacted when `redactEmailContent: true`**:
-- Email subject lines
-- Email body content
-- Email sender/recipient names (keeps domains)
-
-**Redacted when `redactPii: true`**:
-- Full email addresses (keeps domain: `***@example.com`)
-- Display names
-- Phone numbers
-- Physical addresses
-
-**Never Redacted** (safe metadata):
-- Account IDs
-- Provider types
-- Domains (e.g., "example.com")
-- Message counts
-- Timestamps
-- Status codes
-- Performance metrics
-
-### Example Redaction
-
-```csharp
-// Before redaction
-"email.subject": "Q4 Budget Proposal from John Smith"
-"email.from": "john.smith@example.com"
-"email.body": "Here are the Q4 budget numbers..."
-
-// After redaction
-"email.subject": "[REDACTED]"
-"email.from": "***@example.com"
-"email.body": "[REDACTED]"
-```
+Log messages are meant to carry metadata only: account IDs, provider types, counts, lengths, timestamps
+and status codes, but no search queries, subjects, bodies, names or addresses. The `LogPrivacyTests` test
+fails when a log template uses a personal-data placeholder such as `{Subject}` or `{Email}`. There are no
+redaction settings. See [Telemetry](telemetry.md) for where the logs go.
 
 ## Rate Limiting & DoS Protection
 
@@ -975,7 +903,7 @@ var emails = await _m365Provider.GetEmailsAsync("work-account", ...);
    rm "%LOCALAPPDATA%/Adjutant/msal_cache_<account-id>.bin"
    
    # Google
-   rm -rf ~/.credentials/adjutant/<account-id>/
+   rm -rf ~/.local/share/Adjutant/google/<account-id>/
    ```
 
 3. **Re-authenticate**:
@@ -985,18 +913,7 @@ var emails = await _m365Provider.GetEmailsAsync("work-account", ...);
 
 ### Audit Logging
 
-**Enable comprehensive telemetry** for security auditing:
-```json
-{
-  "telemetry": {
-    "enabled": true,
-    "azureMonitor": {
-      "enabled": true,
-      "connectionString": "..."
-    }
-  }
-}
-```
+The server logs go to the `logs` folder of the data directory (see [Telemetry](telemetry.md)).
 
 **Query for suspicious activity**:
 - Unusual access patterns
@@ -1015,20 +932,7 @@ var emails = await _m365Provider.GetEmailsAsync("work-account", ...);
 
 **Data Processing**:
 - ✅ No data stored server-side (tokens local only)
-- ✅ No data sent to third parties (except router LLM if configured)
-- ✅ Telemetry redaction prevents PII leakage
-
-### Router Privacy Considerations
-
-**Local models (Ollama)**:
-- ✅ Data never leaves your machine
-- ✅ No cloud provider sees your queries
-
-**Cloud APIs (OpenAI, Anthropic)**:
-- ⚠️ Account metadata sent to LLM provider
-- ⚠️ Not email content (only account names, domains)
-- 💡 Consider data residency requirements
-- 💡 Review provider's data processing agreement
+- ✅ No data sent to third parties
 
 ## Security Checklist
 
@@ -1036,11 +940,10 @@ Before deploying Adjutant:
 
 - [ ] All API keys stored in environment variables
 - [ ] Token cache files have correct permissions (0600)
-- [ ] Telemetry redaction enabled in production
 - [ ] Minimal scopes requested per account
 - [ ] Rate limiting configured
 - [ ] Input validation on all user inputs
-- [ ] OpenTelemetry configured for audit logging
+- [ ] Server logs kept for auditing
 - [ ] Incident response plan documented
 - [ ] Users trained on security best practices
 - [ ] Regular security reviews scheduled

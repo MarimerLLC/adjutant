@@ -24,8 +24,7 @@ Download from [Releases](https://github.com/MarimerLLC/adjutant/releases).
 ### Build All Projects
 
 ```bash
-cd /home/runner/work/adjutant/adjutant
-dotnet build
+dotnet build adjutant.slnx
 ```
 
 This builds all projects in the solution:
@@ -33,7 +32,8 @@ This builds all projects in the solution:
 - `Adjutant.StdioServer` - MCP stdio server
 - `Adjutant.HttpServer` - HTTP server with Blazor UI
 - `Adjutant.Cli` - CLI tool for account management
-- `Adjutant.Auth` - Authentication middleware
+- `Adjutant.Auth` - Reading and writing accounts, provider records and sign-in settings
+- `Adjutant.Tests` - Tests
 
 ### Build Specific Project
 
@@ -94,28 +94,16 @@ src/Adjutant.StdioServer/bin/Release/net10.0/{runtime}/publish/
 
 ## Testing
 
-### Current Testing Approach
+The tests are in `src/Adjutant.Tests` and use MSTest, with Rocks for mocks. CI runs them on every pull request.
 
-**Note:** There is currently no dedicated test project in the repository. Testing is primarily done through:
-
-1. **Manual testing** with the CLI tool
-2. **Integration testing** with MCP clients (Claude Desktop, VS Code)
-3. **Running the servers** and verifying tool behavior
-
-### Future Testing Infrastructure
-
-When adding tests, follow these patterns:
-
-**Create test project:**
+**Run all tests:**
 ```bash
-dotnet new xunit -n Adjutant.Core.Tests -o tests/Adjutant.Core.Tests
-dotnet add tests/Adjutant.Core.Tests/Adjutant.Core.Tests.csproj reference src/Adjutant.Core/Adjutant.Core.csproj
-dotnet sln add tests/Adjutant.Core.Tests/Adjutant.Core.Tests.csproj
+dotnet test adjutant.slnx
 ```
 
-**Run tests:**
+**Run one class:**
 ```bash
-dotnet test
+dotnet test adjutant.slnx --filter "FullyQualifiedName~SendEmailToolTests"
 ```
 
 **Run tests with coverage:**
@@ -133,7 +121,7 @@ dotnet run --project src/Adjutant.StdioServer
 **Test the CLI tool:**
 ```bash
 dotnet run --project src/Adjutant.Cli -- list-accounts
-dotnet run --project src/Adjutant.Cli -- add-account
+dotnet run --project src/Adjutant.Cli -- add-m365-account
 ```
 
 **Test the HTTP server:**
@@ -161,7 +149,7 @@ dotnet run --project src/Adjutant.HttpServer
 
 **Token Storage:**
 - Microsoft: DPAPI encrypted storage in user profile
-- Google: Encrypted file storage in `%LOCALAPPDATA%\Adjutant\tokens\{accountId}\`
+- Google: JSON files in `%LOCALAPPDATA%\Adjutant\google\{accountId}\`
 
 ### Linux
 
@@ -173,12 +161,11 @@ dotnet run --project src/Adjutant.HttpServer
 
 **Token Storage:**
 - Microsoft: Encrypted file storage (no DPAPI on Linux)
-- Google: Encrypted file storage in `~/.local/share/Adjutant/tokens/{accountId}/`
+- Google: JSON files in `~/.local/share/Adjutant/google/{accountId}/`
 
 **Environment Variables:**
 ```bash
-export ADJUTANT_Telemetry__Enabled=true
-export ADJUTANT_Accounts__0__Id=work-account
+export ADJUTANT_Adjutant__Accounts__0__Id=work-account
 ```
 
 ### macOS
@@ -190,7 +177,7 @@ export ADJUTANT_Accounts__0__Id=work-account
 
 **Token Storage:**
 - Microsoft: Keychain storage (macOS-specific)
-- Google: Encrypted file storage in `~/Library/Application Support/Adjutant/tokens/{accountId}/`
+- Google: JSON files in `~/Library/Application Support/Adjutant/google/{accountId}/`
 
 ## Configuration File Setup
 
@@ -198,15 +185,10 @@ export ADJUTANT_Accounts__0__Id=work-account
 
 1. **Run the CLI tool to set up first account:**
    ```bash
-   dotnet run --project src/Adjutant.Cli -- add-account
+   dotnet run --project src/Adjutant.Cli -- add-m365-account
    ```
 
 2. **Or manually create `appsettings.json`:**
-
-   Get the config file path:
-   ```bash
-   dotnet run --project src/Adjutant.Cli -- config-path
-   ```
 
    Create the file with this structure:
    ```json
@@ -224,11 +206,7 @@ export ADJUTANT_Accounts__0__Id=work-account
              "clientId": "your-client-id"
            }
          }
-       ],
-       "Telemetry": {
-         "Enabled": true,
-         "MinimumLevel": "Information"
-       }
+       ]
      }
    }
    ```
@@ -239,8 +217,8 @@ Any configuration can be overridden with environment variables:
 
 ```bash
 # Format: ADJUTANT_{Section}__{Property}
-export ADJUTANT_Telemetry__Enabled=false
-export ADJUTANT_Telemetry__MinimumLevel=Debug
+export ADJUTANT_Adjutant__ExternalBaseUrl=https://example.ts.net
+export ADJUTANT_Adjutant__Drafts__MarkerName=""
 ```
 
 ## Docker
@@ -357,27 +335,11 @@ dotnet build --verbosity detailed
 ### Check Configuration
 
 ```bash
-dotnet run --project src/Adjutant.Cli -- config-path
-cat $(dotnet run --project src/Adjutant.Cli -- config-path)
+dotnet run --project src/Adjutant.Cli -- list-accounts
+dotnet run --project src/Adjutant.Cli -- test-account <account-id>
 ```
 
 ### View Logs
 
-Logs are written to console with OpenTelemetry. To increase verbosity:
-
-**In appsettings.json:**
-```json
-{
-  "Logging": {
-    "LogLevel": {
-      "Default": "Debug",
-      "Microsoft": "Information"
-    }
-  }
-}
-```
-
-**Via environment variable:**
-```bash
-export Logging__LogLevel__Default=Debug
-```
+Logs go to the `logs` folder of the data directory; the HTTP server also writes them to the console. See
+[Telemetry](../../docs/telemetry.md).

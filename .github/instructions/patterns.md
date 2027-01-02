@@ -60,78 +60,31 @@ public sealed class YourToolName(
 }
 ```
 
-### Step 2: Register in Dependency Injection
+### Step 2: Register the Tool
 
-Add to `src/Adjutant.Core/Configuration/ServiceCollectionExtensions.cs`:
+Add it to `WithAdjutantTools` in `src/Adjutant.Core/Configuration/McpServerBuilderExtensions.cs`. Both
+servers call this method:
 
 ```csharp
-public static IServiceCollection AddAdjutantCore(this IServiceCollection services)
-{
-    // ... existing registrations ...
-    
-    // Register your new tool
-    services.AddSingleton<YourToolName>();
-    
-    return services;
-}
-```
-
-### Step 3: Register with MCP Server
-
-Add to **both** server Program.cs files:
-
-**`src/Adjutant.StdioServer/Program.cs`:**
-```csharp
-services.AddMcpServer()
+builder
     .WithTools<ListAccountsTool>()
     // ... existing tools ...
     .WithTools<YourToolName>()  // Add your tool
-    .WithStdioServerTransport();
-```
-
-**`src/Adjutant.HttpServer/Program.cs`:**
-```csharp
-services.AddMcpServer()
-    .WithTools<ListAccountsTool>()
-    // ... existing tools ...
-    .WithTools<YourToolName>()  // Add your tool
-    .WithHttpServerTransport();
 ```
 
 ## Multi-Account Query Pattern
 
-When querying across multiple accounts, use this pattern:
+`AccountQuery` picks the accounts that permit the operation and queries them in parallel. An account
+that fails becomes an entry in `warnings`:
 
 ```csharp
-var accounts = string.IsNullOrWhiteSpace(accountId)
-    ? await accountRegistry.GetAllAccountsAsync()
-    : [await accountRegistry.GetAccountAsync(accountId)];
-
-var tasks = accounts
-    .Where(a => a.Enabled)
-    .Select(async account =>
-    {
-        try
-        {
-            var provider = providerFactory.GetProviderService(account.Provider);
-            var results = await provider.GetDataAsync(account.Id, parameters);
-            return results.Select(r => new { accountId = account.Id, data = r });
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Error querying account {AccountId}", account.Id);
-            return Enumerable.Empty<dynamic>();
-        }
-    });
-
-var allResults = (await Task.WhenAll(tasks)).SelectMany(r => r);
+var warnings = new List<object>();
+var accounts = await AccountQuery.SelectAccountsAsync(
+    accountRegistry, accountId, AccountPermission.EmailRead, warnings, logger, "your_tool");
+var emails = await AccountQuery.RunAsync(
+    accounts, providerFactory, warnings, logger, "your_tool", "emails",
+    (provider, account) => provider.GetEmailsAsync(account.Id, count, cancellationToken: cancellationToken));
 ```
-
-**Key Points:**
-- Use `Task.WhenAll()` for parallel execution across accounts
-- Wrap each account query in try-catch to prevent one failure from affecting others
-- Filter for enabled accounts only
-- Include `accountId` in results for multi-account queries
 
 ## Provider Service Pattern
 
@@ -213,11 +166,7 @@ var config = builder.Configuration
           "clientId": "client-guid"
         }
       }
-    ],
-    "Telemetry": {
-      "Enabled": true,
-      "MinimumLevel": "Information"
-    }
+    ]
   }
 }
 ```
@@ -291,59 +240,16 @@ logger.LogInformation($"Fetching {maxResults} emails for account {accountId}");
 - `Error`: Errors that are caught and handled
 - `Critical`: Unrecoverable failures
 
-## OpenTelemetry Instrumentation
-
-For tracing critical operations:
-
-```csharp
-using var activity = ActivitySource.StartActivity("OperationName");
-activity?.SetTag("account.id", accountId);
-activity?.SetTag("operation.type", "email.fetch");
-
-try
-{
-    var result = await operation();
-    activity?.SetStatus(ActivityStatusCode.Ok);
-    return result;
-}
-catch (Exception ex)
-{
-    activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-    throw;
-}
-```
-
 ## Testing Pattern
 
-While there's no dedicated test project yet, when creating tests:
+Every fix or feature needs a test in `src/Adjutant.Tests`:
 
-1. **Use xUnit** for test framework (.NET standard)
-2. **Mock dependencies** with Moq or NSubstitute
-3. **Test tool methods** independently
+1. **Use MSTest** for the test framework
+2. **Mock dependencies** with Rocks (`IAccountRegistryCreateExpectations` and so on)
+3. **Test tool methods** by calling them directly
 4. **Test error cases** as well as success cases
 
-Example test structure:
-```csharp
-public class YourToolTests
-{
-    [Fact]
-    public async Task MethodName_WithValidInput_ReturnsExpectedResult()
-    {
-        // Arrange
-        var mockRegistry = new Mock<IAccountRegistry>();
-        var mockFactory = new Mock<IProviderServiceFactory>();
-        var mockLogger = new Mock<ILogger<YourTool>>();
-        var tool = new YourTool(mockRegistry.Object, mockFactory.Object, mockLogger.Object);
-        
-        // Act
-        var result = await tool.MethodName("test-input");
-        
-        // Assert
-        Assert.NotNull(result);
-        // More assertions...
-    }
-}
-```
+See the example in [dotnet-guidelines.md](dotnet-guidelines.md#testing-best-practices) and the existing tests.
 
 ## Naming Conventions
 

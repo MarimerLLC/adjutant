@@ -35,7 +35,7 @@
 
 @code {
     [Parameter, EditorRequired]
-    public IExchangeAccountForm Model { get; set; } = default!;
+    public AccountFormBase Model { get; set; } = default!;
 
     [Parameter]
     public string PasswordPlaceholder { get; set; } = "";

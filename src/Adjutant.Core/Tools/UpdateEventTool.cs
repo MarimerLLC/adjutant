@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,14 +68,14 @@ public sealed class UpdateEventTool(
                 accountId, calendarId, eventId, subject, start, end, location, attendees, timeZone, isAllDay,
                 body, recurrence, notifyAttendees, cancellationToken);
 
-            return JsonSerializer.Serialize(new
+            return ToolJson.Serialize(new
             {
                 success = true,
                 eventId = updated.EventId,
                 accountUsed = accountId,
                 calendarUsed = calendarId,
                 notifications = updated.Notifications
-            }, new JsonSerializerOptions { WriteIndented = true });
+            });
         }
         catch (Exception ex) when (ex is not McpException)
         {

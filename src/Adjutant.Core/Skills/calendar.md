@@ -68,7 +68,7 @@ Full event including description/body. All four parameters are required.
   `end` on the same date as `start` is treated as one day.
 - Pair them with `timeZone` (IANA). Without `timeZone`, the times are
   interpreted in server local time — usually wrong.
-- Omitting `accountId` uses the first configured account, which is
+- Omitting `accountId` uses the account with the highest priority, which is
   almost never what you want. Always pass `accountId` explicitly when
   creating events.
 - Omitting `calendarId` uses the account's default calendar. `primary`
@@ -272,14 +272,15 @@ respond_to_event(eventId, "accept",
 
 ### Find availability before scheduling
 
-There is no dedicated free-busy tool. Fetch your events for the target
+`find_available_times` works only on on-premises Exchange accounts. For
+other accounts, fetch your events for the target
 window with `get_calendar_events` and check for gaps manually. For
 multi-account availability, fan out and merge.
 
 ## Pitfalls
 
-- **Default account** for `create_event`/`respond_to_event` is whichever
-  account was registered first — pass `accountId` explicitly.
+- **Default account** for `create_event`/`respond_to_event` is the one with
+  the highest configured priority — pass `accountId` explicitly.
 - **All-day events** are floating dates. They are returned with
   `start_date`/`end_date` (`yyyy-MM-dd`, **end date exclusive** — a
   one-day event on 2026-09-23 has `end_date` 2026-09-24), and

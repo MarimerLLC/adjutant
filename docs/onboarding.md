@@ -239,7 +239,7 @@ Stored in `appsettings.json`:
 **Separate from configuration files!**
 
 - **Microsoft**: `%LOCALAPPDATA%/Adjutant/msal_cache_{accountId}.bin` (encrypted)
-- **Google**: `~/.credentials/adjutant/{accountId}/` (JSON files)
+- **Google**: `google/{accountId}/` in the [data directory](configuration.md#configuration-location) (JSON files)
 
 See [Authentication](authentication.md#per-account-token-storage) for details.
 

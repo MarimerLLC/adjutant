@@ -819,76 +819,6 @@ public sealed class DavProviderService : IDavProviderService
             && value.Contains(q, StringComparison.OrdinalIgnoreCase);
     }
 
-    // ── Email (unsupported) ──────────────────────────────────────────
-
-    public Task<IEnumerable<EmailMessage>> GetEmailsAsync(
-        string accountId, int count = 20, bool unreadOnly = false, string? folder = null,
-        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<IEnumerable<EmailMessage>> SearchEmailsAsync(
-        string accountId, string query, int count = 20,
-        DateTime? fromDate = null, DateTime? toDate = null, string? folder = null,
-        bool flaggedOnly = false, bool pinnedOnly = false, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<EmailMessage?> GetEmailDetailsAsync(
-        string accountId, string emailId, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<EmailAttachmentContent?> GetEmailAttachmentContentAsync(
-        string accountId, string emailId, string attachmentId,
-        CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<string> SendEmailAsync(
-        string accountId, string to, string subject, string body,
-        string bodyFormat = "html", List<string>? cc = null,
-        IReadOnlyList<OutboundEmailAttachment>? attachments = null,
-        string? textBody = null, string? htmlBody = null,
-        List<string>? bcc = null,
-        CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<DraftWriteResult> CreateDraftAsync(
-        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<DraftWriteResult> CreateResponseDraftAsync(
-        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
-        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<DraftWriteResult> UpdateDraftAsync(
-        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task DeleteDraftAsync(
-        string accountId, string draftId, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<string> SendDraftAsync(
-        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task DeleteEmailAsync(
-        string accountId, string emailId, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task MarkEmailAsReadAsync(
-        string accountId, string emailId, bool isRead, CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task SetEmailFlagAsync(
-        string accountId, string emailId, bool isFlagged,
-        CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
-    public Task<string?> MoveEmailAsync(
-        string accountId, string emailId, string destinationFolder,
-        CancellationToken cancellationToken = default)
-        => throw Unsupported("email");
-
     // ── Helpers ──────────────────────────────────────────────────────
 
     private static void EnsureCalendar(DavAccountConfig cfg)
@@ -913,7 +843,4 @@ public sealed class DavProviderService : IDavProviderService
                 $"DAV {operation} failed with HTTP {(int)result.StatusCode} at '{result.FinalUri}'.");
         }
     }
-
-    private static NotSupportedException Unsupported(string area) =>
-        new($"DAV provider does not support {area}. Use an IMAP account for mail.");
 }

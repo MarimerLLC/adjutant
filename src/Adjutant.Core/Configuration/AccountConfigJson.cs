@@ -5,7 +5,7 @@ using Adjutant.Core.Providers;
 namespace Adjutant.Core.Configuration;
 
 /// <summary>
-/// Reads account entries from the raw JSON of appsettings.json, as the CLI does. Values are read
+/// Reads account entries from the raw JSON of appsettings.json, for the CLI and the console. Values are read
 /// the way the server's configuration binder reads them, so a hand-edited number or boolean
 /// (<c>"imapPort": 993</c>, <c>"useSsl": true</c>) never makes one account break a command about another.
 /// </summary>
@@ -59,8 +59,7 @@ public static class AccountConfigJson
         var providerConfig = account.TryGetValue("ProviderConfig", out var config) || account.TryGetValue("providerConfig", out config)
             ? ReadProviderConfig(config)
             : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var enabled = !(account.TryGetValue("Enabled", out var value) || account.TryGetValue("enabled", out value)) ||
-            value.ValueKind != JsonValueKind.False;
+        var enabled = !bool.TryParse(ReadString(account, "Enabled", "enabled"), out var on) || on;
         // As the binder reads it: only "true" (in any case) sets the flag.
         var adminDisabled = bool.TryParse(ReadString(account, "AdminDisabled", "adminDisabled"), out var disabled) && disabled;
 
@@ -80,9 +79,40 @@ public static class AccountConfigJson
                 System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
                 ? at
                 : null,
+            Priority = int.TryParse(ReadString(account, "Priority", "priority"),
+                System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var priority)
+                ? priority
+                : 0,
+            Domains = account.TryGetValue("Domains", out var domains) || account.TryGetValue("domains", out domains)
+                ? ReadStringList(domains)
+                : [],
+            Permissions = account.TryGetValue("Permissions", out var permissions) || account.TryGetValue("permissions", out permissions)
+                ? ReadPermissions(permissions)
+                : AccountPermissions.All,
             ProviderConfig = providerConfig
         };
     }
+
+    /// <summary>
+    /// Reads the Permissions block. A flag that the file leaves out is granted, so that configs
+    /// written before permissions existed keep every capability they had.
+    /// </summary>
+    private static AccountPermissions ReadPermissions(JsonElement block)
+    {
+        var permissions = AccountPermissions.All;
+        var flags = ReadProviderConfig(block);
+        foreach (var permission in AccountPermissions.AllPermissions)
+        {
+            if (flags.TryGetValue(AccountPermissions.ToPropertyName(permission), out var text) && bool.TryParse(text, out var granted))
+                permissions = permissions.With(permission, granted);
+        }
+        return permissions;
+    }
+
+    private static List<string> ReadStringList(JsonElement list) =>
+        list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(AsString).Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).ToList()
+            : [];
 
     private static ConfirmedProvider? ReadConfirmedProvider(IReadOnlyDictionary<string, JsonElement> account)
     {
@@ -198,11 +228,19 @@ public static class AccountConfigJson
     /// </summary>
     public static List<ProviderDefinition> ReadProviders(JsonElement adjutantSection)
     {
-        var result = new List<ProviderDefinition>();
         if (adjutantSection.ValueKind != JsonValueKind.Object ||
             !(adjutantSection.TryGetProperty("Providers", out var providers) ||
-              adjutantSection.TryGetProperty("providers", out providers)) ||
-            providers.ValueKind != JsonValueKind.Array)
+              adjutantSection.TryGetProperty("providers", out providers)))
+            return [];
+
+        return ReadProviderList(providers);
+    }
+
+    /// <summary>Reads the <c>Providers</c> array itself (see <see cref="ReadProviders"/>).</summary>
+    public static List<ProviderDefinition> ReadProviderList(JsonElement providers)
+    {
+        var result = new List<ProviderDefinition>();
+        if (providers.ValueKind != JsonValueKind.Array)
             return result;
 
         foreach (var element in providers.EnumerateArray())
@@ -219,16 +257,6 @@ public static class AccountConfigJson
             if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(type))
                 continue;
 
-            var allowedHosts = new List<string>();
-            if (entry.TryGetValue("AllowedHosts", out var hosts) && hosts.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var host in hosts.EnumerateArray())
-                {
-                    if (AsString(host) is { Length: > 0 } value)
-                        allowedHosts.Add(value);
-                }
-            }
-
             result.Add(new ProviderDefinition
             {
                 Id = id,
@@ -241,7 +269,7 @@ public static class AccountConfigJson
                     ? ReadProviderConfig(settings)
                     : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                 ClientSecret = ReadString(entry, "ClientSecret"),
-                AllowedHosts = allowedHosts
+                AllowedHosts = entry.TryGetValue("AllowedHosts", out var hosts) ? ReadStringList(hosts) : []
             });
         }
         return result;

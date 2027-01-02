@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Adjutant.Core.Utilities;
@@ -45,11 +44,11 @@ public sealed class UnsubscribeFromEmailTool(
 
             if (email.UnsubscribeInfo == null)
             {
-                return JsonSerializer.Serialize(new
+                return ToolJson.Serialize(new
                 {
                     success = false,
                     message = "This email does not contain List-Unsubscribe headers"
-                }, new JsonSerializerOptions { WriteIndented = true });
+                });
             }
 
             var info = email.UnsubscribeInfo;
@@ -70,13 +69,13 @@ public sealed class UnsubscribeFromEmailTool(
             logger.LogInformation("Unsubscribe result for {EmailId}: success={Success}, method={Method}",
                 emailId, result.Success, result.Method);
 
-            return JsonSerializer.Serialize(new
+            return ToolJson.Serialize(new
             {
                 result.Success,
                 result.Method,
                 result.Message,
                 result.ErrorDetails
-            }, new JsonSerializerOptions { WriteIndented = true });
+            });
         }
         catch (Exception ex) when (ex is not McpException)
         {

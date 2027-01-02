@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,86 +33,28 @@ public sealed class GetEmailsTool(
         // A failed account is reported here rather than being indistinguishable from one with no data.
         var warnings = new List<object>();
 
-        // Determine which accounts to query
-        List<AccountInfo> validAccounts;
-        if (string.IsNullOrEmpty(accountId))
-        {
-            validAccounts = ToolGuard.GetFanOutAccounts(accountRegistry, warnings);
-            if (validAccounts.Count > 0)
-            {
-                // Skip accounts that don't permit email reads — the caller asked for "all
-                // accounts", and a scoped-out account simply isn't part of that set.
-                validAccounts = ToolGuard.FilterByPermission(
-                    validAccounts, AccountPermission.EmailRead, logger, "get_emails");
-                if (validAccounts.Count == 0)
-                    throw ToolGuard.NoPermittedAccounts(AccountPermission.EmailRead);
-                if (pinnedOnly)
-                    validAccounts = ToolGuard.FilterByEmailPins(validAccounts);
-            }
-        }
-        else
-        {
-            validAccounts = new List<AccountInfo>
-            {
-                await ToolGuard.RequireAccountAsync(accountRegistry, accountId, AccountPermission.EmailRead)
-            };
-            if (pinnedOnly)
-                ToolGuard.RequireEmailPins(validAccounts[0]);
-        }
+        var validAccounts = await AccountQuery.SelectEmailAccountsAsync(
+            accountRegistry, accountId, pinnedOnly, warnings, logger, "get_emails");
 
         try
         {
-            // Query all accounts in parallel
-            var tasks = validAccounts.Select(async account =>
-            {
-                try
-                {
-                    var provider = providerFactory.GetProvider(account!.Provider);
-                    var emails = await provider.GetEmailsAsync(account.Id, count, unreadOnly, folder, flaggedOnly, pinnedOnly, cancellationToken);
-                    return emails;
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Error getting emails from account {AccountId}", account!.Id);
-                    lock (warnings)
-                    {
-                        warnings.Add(new { accountId = account.Id, error = ToolGuard.DescribeAccountFailure(ex, "emails") });
-                    }
-                    return Enumerable.Empty<EmailMessage>();
-                }
-            });
-
-            var results = await Task.WhenAll(tasks);
-            var allEmails = results.SelectMany(e => e)
+            var allEmails = (await AccountQuery.RunAsync(
+                validAccounts, providerFactory, warnings, logger, "get_emails", "emails",
+                (provider, account) => provider.GetEmailsAsync(
+                    account.Id, count, unreadOnly, folder, flaggedOnly, pinnedOnly, cancellationToken)))
                 .OrderByDescending(e => e.ReceivedDateTime)
                 .ToList();
 
             var response = new
             {
-                emails = allEmails.Select(e => new
-                {
-                    id = e.Id,
-                    accountId = e.AccountId,
-                    subject = e.Subject,
-                    from = e.From,
-                    receivedDateTime = e.ReceivedDateTime,
-                    isRead = e.IsRead,
-                    isFlagged = e.IsFlagged,
-                    isPinned = e.IsPinned,
-                    hasAttachments = e.HasAttachments,
-                    isDraft = e.IsDraft,
-                    draftId = e.DraftId
-                }),
+                emails = allEmails.Select(ToolJson.EmailListItem),
                 warnings = warnings.Count > 0 ? warnings : null
             };
 
             logger.LogInformation("Retrieved {Count} emails from {AccountCount} accounts",
                 allEmails.Count, validAccounts.Count);
 
-            return JsonSerializer.Serialize(response, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(response);
         }
         catch (Exception ex) when (ex is not McpException)
         {

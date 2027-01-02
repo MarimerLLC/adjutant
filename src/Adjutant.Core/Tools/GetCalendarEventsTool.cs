@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Providers;
 using Adjutant.Core.Services;
@@ -143,65 +142,50 @@ public sealed class GetCalendarEventsTool(
 
         try
         {
-            // Query all accounts in parallel
-            var tasks = validAccounts.Select(async account =>
+            var events = await AccountQuery.RunAsync<CalendarEvent>(
+                validAccounts, providerFactory, warnings, logger, "get_calendar_events", "events", async (provider, account) =>
             {
-                try
+                if (validateCalendarId)
                 {
-                    var provider = providerFactory.GetProvider(account!.Provider);
-
-                    if (validateCalendarId)
+                    // Best-effort check that the supplied calendarId actually exists in this
+                    // account. If it doesn't, warn and skip the (pointless) events fetch.
+                    // A ListCalendarsAsync failure shouldn't block the read, so we fall through.
+                    try
                     {
-                        // Best-effort check that the supplied calendarId actually exists in this
-                        // account. If it doesn't, warn and skip the (pointless) events fetch.
-                        // A ListCalendarsAsync failure shouldn't block the read, so we fall through.
-                        try
+                        var calendars = await provider.ListCalendarsAsync(account.Id, cancellationToken);
+                        if (!calendars.Any(c => c.Id == calendarId))
                         {
-                            var calendars = await provider.ListCalendarsAsync(account.Id, cancellationToken);
-                            if (!calendars.Any(c => c.Id == calendarId))
+                            lock (warnings)
                             {
-                                lock (warnings)
+                                warnings.Add(new
                                 {
-                                    warnings.Add(new
-                                    {
-                                        accountId = account.Id,
-                                        warning = $"calendarId '{calendarId}' was not found in account '{account.Id}'. Use list_calendars to obtain a valid calendar id."
-                                    });
-                                }
-                                return Enumerable.Empty<CalendarEvent>();
+                                    accountId = account.Id,
+                                    warning = $"calendarId '{calendarId}' was not found in account '{account.Id}'. Use list_calendars to obtain a valid calendar id."
+                                });
                             }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(ex, "Error validating calendarId {CalendarId} for account {AccountId}", calendarId, account.Id);
+                            return [];
                         }
                     }
-
-                    var events = await provider.GetCalendarEventsAsync(
-                        account.Id, calendarId, queryStart, queryEnd, fetchCount, cancellationToken);
-
-                    // Keep only events on the requested local days, then apply count per account.
-                    return events
-                        .Where(e => OverlapsWindow(TimeZoneHelper.GetEffectiveRange(e, tz), windowStart, windowEnd))
-                        .OrderBy(e => TimeZoneHelper.GetEffectiveRange(e, tz).Start)
-                        .Take(count)
-                        .ToList();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Error getting calendar events from account {AccountId}", account!.Id);
-                    lock (warnings)
+                    catch (Exception ex)
                     {
-                        warnings.Add(new { accountId = account.Id, error = ToolGuard.DescribeAccountFailure(ex, "events") });
+                        logger.LogWarning(ex, "Error validating calendarId {CalendarId} for account {AccountId}", calendarId, account.Id);
                     }
-                    return Enumerable.Empty<CalendarEvent>();
                 }
+
+                var found = await provider.GetCalendarEventsAsync(
+                    account.Id, calendarId, queryStart, queryEnd, fetchCount, cancellationToken);
+
+                // Keep only events on the requested local days, then apply count per account.
+                return found
+                    .Where(e => OverlapsWindow(TimeZoneHelper.GetEffectiveRange(e, tz), windowStart, windowEnd))
+                    .OrderBy(e => TimeZoneHelper.GetEffectiveRange(e, tz).Start)
+                    .Take(count)
+                    .ToList();
             });
 
-            var results = await Task.WhenAll(tasks);
             // All-day events span local midnight to midnight in the requested zone, so resolve
             // each event's effective range before sorting and formatting.
-            var allEvents = results.SelectMany(e => e)
+            var allEvents = events
                 .Select(e => (Event: e, Range: TimeZoneHelper.GetEffectiveRange(e, tz)))
                 .OrderBy(x => x.Range.Start)
                 .ToList();
@@ -247,10 +231,7 @@ public sealed class GetCalendarEventsTool(
             logger.LogInformation("Retrieved {Count} events from {AccountCount} accounts for {FirstDay}..{EndDay} (exclusive) in {TimeZone}",
                 allEvents.Count, validAccounts.Count, firstDay, endDay, timeZone);
 
-            return JsonSerializer.Serialize(response, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(response);
         }
         catch (Exception ex) when (ex is not McpException)
         {

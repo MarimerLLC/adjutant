@@ -439,57 +439,6 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
         CancellationToken cancellationToken = default)
         => Task.FromResult<EmailAttachmentContent?>(null);
 
-    public Task<string> SendEmailAsync(
-        string accountId, string to, string subject, string body,
-        string bodyFormat = "html", List<string>? cc = null,
-        IReadOnlyList<OutboundEmailAttachment>? attachments = null,
-        string? textBody = null,
-        string? htmlBody = null,
-        List<string>? bcc = null,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; emails cannot be sent.");
-
-    public Task<DraftWriteResult> CreateDraftAsync(
-        string accountId, DraftContent draft, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
-
-    public Task<DraftWriteResult> CreateResponseDraftAsync(
-        string accountId, string emailId, DraftResponseKind kind, DraftContent draft,
-        bool includeOriginalAttachments = true, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
-
-    public Task<DraftWriteResult> UpdateDraftAsync(
-        string accountId, string draftId, DraftContent changes, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
-
-    public Task DeleteDraftAsync(
-        string accountId, string draftId, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
-
-    public Task<string> SendDraftAsync(
-        string accountId, string draftId, string? marker = null, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; drafts cannot be written.");
-
-    public Task DeleteEmailAsync(
-        string accountId, string emailId,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; emails cannot be deleted.");
-
-    public Task MarkEmailAsReadAsync(
-        string accountId, string emailId, bool isRead,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; emails cannot be marked as read.");
-
-    public Task SetEmailFlagAsync(
-        string accountId, string emailId, bool isFlagged,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; emails cannot be flagged.");
-
-    public Task<string?> MoveEmailAsync(
-        string accountId, string emailId, string destinationFolder,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; emails cannot be moved.");
-
     #endregion
 
     #region Email Mapping
@@ -522,36 +471,6 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
             HasAttachments = e.HasAttachments ?? false
         };
     }
-
-    #endregion
-
-    #region Calendar Write Operations (Not Supported)
-
-    public Task<EventWriteResult> CreateEventAsync(
-        string accountId, string? calendarId, string subject,
-        DateTime start, DateTime end, string? location = null,
-        List<string>? attendees = null, string? body = null,
-        string? timeZone = null, bool isAllDay = false, string? recurrence = null, bool notifyAttendees = true,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON calendar provider is read-only.");
-
-    public Task<EventWriteResult> UpdateEventAsync(
-        string accountId, string calendarId, string eventId,
-        string? subject = null, DateTime? start = null, DateTime? end = null,
-        string? location = null, List<string>? attendees = null,
-        string? timeZone = null, bool? isAllDay = null, string? body = null, string? recurrence = null,
-        bool notifyAttendees = true, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON calendar provider is read-only.");
-
-    public Task DeleteEventAsync(
-        string accountId, string calendarId, string eventId,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON calendar provider is read-only.");
-
-    public Task RespondToEventAsync(
-        string accountId, string calendarId, string eventId, string response, string? comment = null,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON calendar provider is read-only.");
 
     #endregion
 
@@ -638,27 +557,6 @@ public class JsonCalendarProviderService : IJsonCalendarProviderService
         var entry = entries.FirstOrDefault(e => e.Id == contactId);
         return entry == null ? null : MapToContact(entry, accountId);
     }
-
-    public Task<string> CreateContactAsync(
-        string accountId, string displayName,
-        string? givenName = null, string? surname = null,
-        List<string>? emailAddresses = null, List<string>? phoneNumbers = null,
-        string? jobTitle = null, string? companyName = null, string? notes = null,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; contacts cannot be created.");
-
-    public Task UpdateContactAsync(
-        string accountId, string contactId,
-        string? displayName = null, string? givenName = null, string? surname = null,
-        List<string>? emailAddresses = null, List<string>? phoneNumbers = null,
-        string? jobTitle = null, string? companyName = null, string? notes = null,
-        string? etag = null, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; contacts cannot be updated.");
-
-    public Task DeleteContactAsync(
-        string accountId, string contactId,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("JSON file provider is read-only; contacts cannot be deleted.");
 
     #endregion
 

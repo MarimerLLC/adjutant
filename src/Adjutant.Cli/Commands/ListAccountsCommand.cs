@@ -67,8 +67,7 @@ public class ListAccountsCommand : AsyncCommand<ListAccountsCommand.Settings>
             var jsonDoc = JsonDocument.Parse(jsonString);
 
             // Look for Adjutant.Accounts (PascalCase) in the config
-            if (!jsonDoc.RootElement.TryGetProperty("Adjutant", out var adjutantElement) ||
-                !adjutantElement.TryGetProperty("Accounts", out var accountsElement))
+            if (!AccountConfigurationEntry.TryGetAccounts(jsonDoc.RootElement, out var adjutantElement, out var accountsElement))
             {
                 AnsiConsole.MarkupLine("[yellow]No accounts configured.[/]");
                 return 0;

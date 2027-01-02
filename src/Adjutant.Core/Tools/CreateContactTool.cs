@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -40,25 +39,7 @@ public sealed class CreateContactTool(
         logger.LogInformation("Creating contact: accountId={AccountId}, addressBook={AddressBook}",
             accountId, targetBook);
 
-        // Determine which account to use
-        Models.AccountInfo account;
-        if (!string.IsNullOrEmpty(accountId))
-        {
-            account = await ToolGuard.RequireAccountAsync(
-                accountRegistry, accountId, Models.AccountPermission.ContactsWrite);
-        }
-        else
-        {
-            // Fall back to the first enabled account that actually permits the write, so a
-            // scoped-out account at the head of the list doesn't hijack the operation.
-            var accounts = accountRegistry.GetEnabledAccounts();
-            var candidates = ToolGuard.FilterByPermission(
-                accounts, Models.AccountPermission.ContactsWrite, logger, "create_contact");
-            var first = candidates.FirstOrDefault();
-            if (first == null)
-                throw new McpException("No enabled account permits create contact");
-            account = first;
-        }
+        var account = await ToolGuard.ResolveAccountAsync(accountRegistry, accountId, Models.AccountPermission.ContactsWrite, logger, "create_contact");
 
         try
         {
@@ -93,10 +74,7 @@ public sealed class CreateContactTool(
 
             logger.LogInformation("Created contact in account {AccountId}", account.Id);
 
-            return JsonSerializer.Serialize(result, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(result);
         }
         catch (Exception ex) when (ex is not McpException)
         {

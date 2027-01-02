@@ -61,6 +61,27 @@ public class AccountConfigurationServiceTests
             """);
 
     [TestMethod]
+    public async Task HandWrittenValues_AreReadAsTheServerReadsThem()
+    {
+        WriteConfig("""
+            [{ "id": "mail", "displayName": "Mail", "provider": "imap", "enabled": "false", "priority": "3",
+               "domains": ["example.com"], "permissions": { "emailSend": "false" },
+               "providerConfig": { "imapPort": 993, "useSsl": true } },
+             { "id": "no-provider", "displayName": "Incomplete" }]
+            """);
+
+        var account = (await CreateService().GetAllAccountsFromConfigAsync()).Single();
+
+        Assert.IsFalse(account.Enabled);
+        Assert.AreEqual(3, account.Priority);
+        CollectionAssert.AreEqual(new[] { "example.com" }, account.Domains);
+        Assert.IsFalse(account.Permissions.EmailSend);
+        Assert.IsTrue(account.Permissions.EmailRead);
+        Assert.AreEqual("993", account.ProviderConfig["imapPort"]);
+        Assert.AreEqual("true", account.ProviderConfig["useSsl"], ignoreCase: true);
+    }
+
+    [TestMethod]
     public async Task AddAccount_PersistsPermissions_AndReadsThemBack()
     {
         var service = CreateService();

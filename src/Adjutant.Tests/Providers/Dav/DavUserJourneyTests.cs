@@ -220,7 +220,7 @@ public class DavUserJourneyTests
     public async Task EmailReads_ExplicitlyRejectUnsupportedCapability()
     {
         using var server = new Server();
-        var provider = server.Provider();
+        IProviderService provider = server.Provider();
         Func<Task>[] attempts = [() => provider.GetEmailsAsync("a"), () => provider.SearchEmailsAsync("a", "test"),
             () => provider.GetEmailDetailsAsync("a", "id"), () => provider.GetEmailAttachmentContentAsync("a", "id", "attachment")];
         foreach (var attempt in attempts) await Assert.ThrowsExceptionAsync<NotSupportedException>(attempt);

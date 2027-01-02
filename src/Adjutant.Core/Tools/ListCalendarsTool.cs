@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Adjutant.Core.Models;
 using Adjutant.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,56 +27,16 @@ public sealed class ListCalendarsTool(
         // A failed account is reported here rather than being indistinguishable from one with no data.
         var warnings = new List<object>();
 
-        // Determine which accounts to query
-        List<AccountInfo> validAccounts;
-        if (string.IsNullOrEmpty(accountId))
-        {
-            validAccounts = ToolGuard.GetFanOutAccounts(accountRegistry, warnings);
-            if (validAccounts.Count > 0)
-            {
-                // Skip accounts that can't or may not be read: email-only providers (e.g. IMAP),
-                // where listing calendars would throw NotSupportedException, and accounts whose
-                // calendar-read permission is revoked. If that skips every account, say so, so
-                // an empty list isn't mistaken for an account with no calendars.
-                validAccounts = ToolGuard.FilterByPermission(
-                    validAccounts, AccountPermission.CalendarRead, logger, "list_calendars");
-                if (validAccounts.Count == 0)
-                    warnings.Add(ToolGuard.NoPermittedAccountsWarning(AccountPermission.CalendarRead));
-            }
-        }
-        else
-        {
-            // An explicit accountId gets a hard error rather than a silent skip.
-            validAccounts = new List<AccountInfo>
-            {
-                await ToolGuard.RequireAccountAsync(accountRegistry, accountId, AccountPermission.CalendarRead)
-            };
-        }
+        // When no account has a readable calendar, a warning says so, so that an empty list isn't
+        // mistaken for an account with no calendars.
+        var validAccounts = await AccountQuery.SelectAccountsAsync(
+            accountRegistry, accountId, AccountPermission.CalendarRead, warnings, logger, "list_calendars", warnWhenNonePermitted: true);
 
         try
         {
-            // Query all accounts in parallel
-            var tasks = validAccounts.Select(async account =>
-            {
-                try
-                {
-                    var provider = providerFactory.GetProvider(account!.Provider);
-                    var calendars = await provider.ListCalendarsAsync(account.Id, cancellationToken);
-                    return calendars;
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Error listing calendars from account {AccountId}", account!.Id);
-                    lock (warnings)
-                    {
-                        warnings.Add(new { accountId = account.Id, error = ToolGuard.DescribeAccountFailure(ex, "calendars") });
-                    }
-                    return Enumerable.Empty<CalendarInfo>();
-                }
-            });
-
-            var results = await Task.WhenAll(tasks);
-            var allCalendars = results.SelectMany(c => c).ToList();
+            var allCalendars = await AccountQuery.RunAsync(
+                validAccounts, providerFactory, warnings, logger, "list_calendars", "calendars",
+                (provider, account) => provider.ListCalendarsAsync(account.Id, cancellationToken));
 
             var response = new
             {
@@ -96,10 +55,7 @@ public sealed class ListCalendarsTool(
             logger.LogInformation("Retrieved {Count} calendars from {AccountCount} accounts",
                 allCalendars.Count, validAccounts.Count);
 
-            return JsonSerializer.Serialize(response, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return ToolJson.Serialize(response);
         }
         catch (Exception ex) when (ex is not McpException)
         {
