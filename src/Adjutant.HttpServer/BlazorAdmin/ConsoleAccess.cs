@@ -274,11 +274,29 @@ public sealed class ConsoleAccess(
     public static string? WhyOwnerCannotBeAssigned(AccountInfo account, ProviderDefinition? record)
     {
         if (EffectiveProviderConfig.CheckLink(account, record) != ProviderLinkStatus.Ok)
-            return "Link the account to an enabled provider record first: open its edit page and choose a provider record.";
+            return "Link the account to an enabled provider record first. If there is none for its type, add one on Providers. " +
+                   "Then open the account's edit page and choose it.";
         if (ProviderTypes.AreSame(account.Provider, ProviderTypes.Json) && UsesLocalFile(account, record!))
             return "This account reads a local JSON file. Only an instance administrator can use local files, so it cannot go to a user.";
         return null;
     }
+
+    /// <summary>
+    /// True when the actor may become the owner of the key: an instance administrator with an
+    /// address of their own, and an active key without an owner. An administrator can never give a
+    /// key to somebody else, because whoever has its secret would then reach that user's accounts.
+    /// </summary>
+    public static bool CanClaimKey(ConsoleActor? actor, McpApiKey key) =>
+        actor is { IsInstanceAdmin: true, Email: not null } && key is { Owner: null, IsActive: true } &&
+        string.Equals(key.OrganizationId, actor.OrganizationId, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The keys that stop reaching the account when it gets an owner: those without an owner whose
+    /// scope includes it.
+    /// </summary>
+    public static IEnumerable<McpApiKey> KeysThatLoseAccount(IEnumerable<McpApiKey> keysWithoutOwner, string accountId) =>
+        keysWithoutOwner.Where(key => key.AllowedAccounts is not { Count: > 0 } ids ||
+                                      ids.Contains(accountId, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
     /// The owner of an account that the actor creates: the actor's own address. The admin token

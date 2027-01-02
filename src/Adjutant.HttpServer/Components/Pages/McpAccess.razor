@@ -130,6 +130,16 @@
     </div>
 </div>
 
+@if (_environmentKeyHasNoOwner)
+{
+    <div class="alert alert-info">
+        <i class="bi bi-info-circle me-1"></i>
+        The key from <code>@FileMcpKeyStore.BootstrapEnvVariable</code> has no owner, so it reaches only accounts
+        without an owner. To let it use your accounts, set <code>@FileMcpKeyStore.BootstrapOwnerEnvVariable</code>
+        to your sign-in email and restart the server.
+    </div>
+}
+
 <div class="card mb-5">
     <div class="card-header"><i class="bi bi-list-ul me-1"></i>Existing keys</div>
     <div class="card-body">
@@ -198,8 +208,30 @@
                                 }
                             </td>
                             <td class="text-end">
-                                @if (key.IsActive)
+                                @if (_confirmClaim == key.Id)
                                 {
+                                    <div class="small text-start mb-2" style="max-width: 420px;">
+                                        The key keeps its secret and gets you as its owner, so it reaches your accounts
+                                        @(key.AllowedAccounts is { Count: > 0 } ? "in its list" : "") and, while you are an
+                                        instance administrator, accounts without an owner. Anyone who has the key gets
+                                        this access. You cannot undo it; you can only revoke the key.
+                                    </div>
+                                    <button class="btn btn-sm btn-primary me-1" @onclick="() => Claim(key)" disabled="@_busy">
+                                        Confirm
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => _confirmClaim = null" disabled="@_busy">
+                                        Cancel
+                                    </button>
+                                }
+                                else if (key.IsActive)
+                                {
+                                    @if (key.IsUsable(now) && ConsoleAccess.CanClaimKey(_actor, key))
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary me-1"
+                                                @onclick="() => _confirmClaim = key.Id" disabled="@_busy">
+                                            Assign to me
+                                        </button>
+                                    }
                                     <button class="btn btn-sm btn-outline-danger"
                                             @onclick="() => Revoke(key)" disabled="@_busy">
                                         @(IsOwnKey(key) ? "Revoke" : "Revoke as administrator")
@@ -223,7 +255,8 @@
                 {
                     <text>
                         As an instance administrator you see the keys of every user, so you can revoke
-                        one. You never see a key itself.
+                        one. You never see a key itself. A key without an owner reaches only accounts
+                        without an owner; <strong>Assign to me</strong> lets it reach your accounts too.
                     </text>
                 }
             </p>
@@ -388,6 +421,8 @@
     private string? _newSecret;
     private string _snippet = "claude-code";
     private string? _confirmDisconnect;
+    private string? _confirmClaim;
+    private bool _environmentKeyHasNoOwner;
     private string? _error;
     private bool _busy;
 
@@ -492,10 +527,15 @@
         return _actor is not null;
     }
 
-    private void ReloadKeys() => _keys = [.. KeyStore.List()
-        .Where(key => key.OrganizationId == AccountInfo.DefaultOrganizationId &&
-                      (IsInstanceAdmin || (key.Owner is not null && IsOwnKey(key))))
-        .OrderBy(key => IsOwnKey(key) ? 0 : 1)];
+    private void ReloadKeys()
+    {
+        _keys = [.. KeyStore.List()
+            .Where(key => key.OrganizationId == AccountInfo.DefaultOrganizationId &&
+                          (IsInstanceAdmin || (key.Owner is not null && IsOwnKey(key))))
+            .OrderBy(key => IsOwnKey(key) ? 0 : 1)];
+        _environmentKeyHasNoOwner = IsInstanceAdmin &&
+            KeyStore.ListUsableWithoutOwner().Any(key => key.Id == FileMcpKeyStore.BootstrapKey.Id);
+    }
 
     private async Task ReloadAppsAsync()
     {
@@ -541,6 +581,35 @@
             _newLabel = "";
             _accountAccess = "";
             _selectedAccounts.Clear();
+            ReloadKeys();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Claim(McpApiKey key)
+    {
+        if (!RefreshActor())
+            return;
+
+        _busy = true;
+        _error = null;
+        _confirmClaim = null;
+        try
+        {
+            // Only ever to the actor's own address: whoever has the key reaches its owner's accounts.
+            if (!ConsoleAccess.CanClaimKey(_actor, key))
+                _error = "Only an instance administrator who signed in with an email address can take a key without an owner.";
+            else if (KeyStore.Claim(key.Id, _owner!))
+                Audit.KeyClaimed(_actor!, key.Id);
+            else
+                _error = "The key is revoked or already has an owner.";
             ReloadKeys();
         }
         catch (Exception ex)

@@ -14,6 +14,7 @@
 @inject AuthenticationStateProvider AuthState
 @inject IAccountRegistry Registry
 @inject IAccountOwnerStatus OwnerStatus
+@inject IMcpKeyStore KeyStore
 
 <PageTitle>All accounts - Adjutant</PageTitle>
 
@@ -30,7 +31,12 @@
 {
     <div class="alert alert-danger alert-dismissible">
         <i class="bi bi-exclamation-triangle me-1"></i> @_error
-        <button type="button" class="btn-close" @onclick="() => _error = null"></button>
+        @if (_linkFor is not null)
+        {
+            <a href="/admin/ui/providers" class="alert-link ms-1">Providers</a>
+            <a href="/admin/ui/accounts/@_linkFor/edit" class="alert-link ms-2">Edit @_linkFor</a>
+        }
+        <button type="button" class="btn-close" @onclick="ClearError"></button>
     </div>
 }
 
@@ -89,6 +95,23 @@ else
                                     The user gets this account and its stored sign-in. You cannot take it back
                                     or give it to someone else later.
                                 </div>
+                                @if (_keysThatLoseAccount.Count > 0)
+                                {
+                                    <div class="alert alert-warning small mt-2 mb-0" style="max-width: 420px;">
+                                        <i class="bi bi-exclamation-triangle me-1"></i>
+                                        These MCP keys have no owner and will stop reaching this account:
+                                        <strong>@string.Join(", ", _keysThatLoseAccount.Select(k => k.Label))</strong>.
+                                        To keep a key for your own accounts, use <strong>Assign to me</strong> on
+                                        <a href="/admin/ui/access" class="alert-link">MCP access</a>.
+                                        @if (_keysThatLoseAccount.Any(k => k.Id == FileMcpKeyStore.BootstrapKey.Id))
+                                        {
+                                            <text>
+                                                For the environment key, set
+                                                <code>@FileMcpKeyStore.BootstrapOwnerEnvVariable</code> and restart the server.
+                                            </text>
+                                        }
+                                    </div>
+                                }
                             }
                         }
                         else
@@ -168,8 +191,8 @@ else
     </p>
     <p class="form-text">
         <strong>Assign owner</strong> works only for an account that uses an enabled provider record and does
-        not read a local JSON file. To link a legacy account to a record, open its edit page and choose a
-        provider record.
+        not read a local JSON file. To link a legacy account to a record, add a record of its type on
+        <a href="/admin/ui/providers">Providers</a> if there is none, then open the account's edit page and choose it.
     </p>
 }
 
@@ -180,6 +203,10 @@ else
     private string _assignTo = "";
     private string? _message;
     private string? _error;
+
+    /// <summary>The account that needs a provider record before it can get an owner; the error links to its edit page.</summary>
+    private string? _linkFor;
+    private List<McpApiKey> _keysThatLoseAccount = [];
     private bool _busy;
 
     private sealed record Row(AccountInfo Account, ConsoleAccountAccess Access, bool IsMine, bool SignedIn, AccountInactiveReason Status);
@@ -203,19 +230,27 @@ else
             .ToList();
     }
 
+    private void ClearError()
+    {
+        _error = null;
+        _linkFor = null;
+    }
+
     private async Task StartAssign(string accountId)
     {
         _message = null;
-        _error = null;
+        ClearError();
         var account = _rows?.FirstOrDefault(r => r.Account.Id == accountId)?.Account;
         if (account is not null && await WhyOwnerCannotBeAssignedAsync(account) is { } reason)
         {
             _error = $"{account.Id}: {reason}";
+            _linkFor = account.Id;
             return;
         }
 
         _assignFor = accountId;
         _assignTo = "";
+        _keysThatLoseAccount = ConsoleAccess.KeysThatLoseAccount(KeyStore.ListUsableWithoutOwner(), accountId).ToList();
         _users = (await ConsoleUsers.ListAsync())
             .Where(r => !r.IsDomain && r.Enabled)
             .Select(r => r.Email)
@@ -269,7 +304,7 @@ else
     {
         _busy = true;
         _message = null;
-        _error = null;
+        ClearError();
         try
         {
             // Check the live role and the account again: the page may be old.

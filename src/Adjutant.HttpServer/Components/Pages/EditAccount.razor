@@ -81,6 +81,17 @@ else if (_model is not null)
             <ValidationMessage For="() => _model.DisplayName" />
         </div>
 
+        @if (!_isMember && _model.Owner is null && _model.ProviderId.Length == 0 && _records.Count == 0)
+        {
+            <div class="alert alert-info">
+                <i class="bi bi-info-circle me-1"></i>
+                This account has no owner. To assign one, first
+                <a href="/admin/ui/providers/add" class="alert-link">add a provider record</a> of the type
+                <strong>@ProviderFormModel.TypeDisplayName(_model.Provider)</strong>. Then come back to this page
+                and choose the record.
+            </div>
+        }
+
         <ProviderRecordPicker Records="_records" Model="_model" OnChanged="OnProviderRecordChanged" AllowInline="@(!_isMember)" />
 
         @* Provider-specific fields *@

@@ -794,7 +794,9 @@ while the owner is an enabled instance administrator (see
 **MCP Keys**; the old `/admin/ui/keys` address still opens it). Create one key per client so any of
 them can be revoked without disturbing the others; the console shows the key once at creation,
 along with a ready-to-paste snippet for Claude Code, VS Code, `mcp-remote`, or curl. Revoking
-takes effect immediately, and revoked keys are kept in the list for the record.
+takes effect immediately, and revoked keys are kept in the list for the record. An instance
+administrator can become the owner of a key without one with **Assign to me**; the client keeps
+using the same key.
 
 **Account scope**: choose **All accounts available to you, including accounts added later** or **Selected accounts**
 when you create a key. To change a key's scope in the console, create a replacement and revoke

@@ -56,6 +56,9 @@ public sealed class ConsoleAudit(ILogger<ConsoleAudit> logger)
     public void SettingChanged(ConsoleActor actor, string setting, string change) =>
         logger.LogInformation("Audit: {Actor} {Change} console setting {Setting}", actor.AuditId, change, setting);
 
+    public void KeyClaimed(ConsoleActor actor, string keyId) =>
+        logger.LogInformation("Audit: {Actor} took ownership of MCP API key {KeyId}, which had no owner", actor.AuditId, keyId);
+
     public void KeyRevokedForUser(ConsoleActor actor, string keyId) =>
         logger.LogInformation("Audit: {Actor} revoked MCP API key {KeyId} of another user", actor.AuditId, keyId);
 

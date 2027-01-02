@@ -289,6 +289,54 @@ public class FileMcpKeyStoreTests
     }
 
     [TestMethod]
+    public void Claim_GivesALegacyKeyItsOwner_AndKeepsTheSecretAndScope()
+    {
+        var (key, secret) = CreateStore().Create("agent", TimeSpan.FromDays(30), ["work"]);
+
+        Assert.IsTrue(CreateStore().Claim(key.Id, " Admin@example.com "));
+
+        var claimed = CreateStore().Validate(secret);
+        Assert.AreEqual("admin@example.com", claimed?.Owner);
+        Assert.AreEqual(key.ExpiresUtc, claimed?.ExpiresUtc);
+        CollectionAssert.AreEqual(new[] { "work" }, claimed!.AllowedAccounts!.ToArray());
+    }
+
+    [TestMethod]
+    public void Claim_RefusesAnOwnedARevokedAndTheEnvironmentKey()
+    {
+        var store = CreateStore(bootstrapSecret: "from-the-environment");
+        var (owned, ownedSecret) = store.Create("owned", owner: "alice@example.com");
+        var (revoked, _) = store.Create("revoked");
+        store.Revoke(revoked.Id);
+
+        Assert.IsFalse(store.Claim(owned.Id, "admin@example.com"));
+        Assert.IsFalse(store.Claim(revoked.Id, "admin@example.com"));
+        Assert.IsFalse(store.Claim(FileMcpKeyStore.BootstrapKey.Id, "admin@example.com"));
+        Assert.IsFalse(store.Claim("k_unknown", "admin@example.com"));
+        Assert.ThrowsExactly<ArgumentException>(() => store.Claim(owned.Id, " "));
+
+        Assert.AreEqual("alice@example.com", store.Validate(ownedSecret)?.Owner);
+    }
+
+    [TestMethod]
+    public void ListUsableWithoutOwner_HasTheEnvironmentKeyOnlyWhileItHasNoOwner()
+    {
+        var store = CreateStore(bootstrapSecret: "from-the-environment");
+        var (legacy, _) = store.Create("legacy");
+        store.Create("owned", owner: "alice@example.com");
+        store.Create("expired", TimeSpan.FromDays(1));
+        store.Revoke(store.Create("revoked").Key.Id);
+        _clock.Now += TimeSpan.FromDays(2);
+
+        CollectionAssert.AreEquivalent(
+            new[] { legacy.Id, FileMcpKeyStore.BootstrapKey.Id },
+            store.ListUsableWithoutOwner().Select(k => k.Id).ToArray());
+
+        var withOwner = new FileMcpKeyStore(NullLogger<FileMcpKeyStore>.Instance, _keyFile, "from-the-environment", _clock, "admin@example.com");
+        CollectionAssert.AreEqual(new[] { legacy.Id }, withOwner.ListUsableWithoutOwner().Select(k => k.Id).ToArray());
+    }
+
+    [TestMethod]
     public void Validate_ARefusedKeyIsNotReturnedAndNotMarkedAsUsed()
     {
         var store = CreateStore();

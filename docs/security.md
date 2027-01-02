@@ -144,6 +144,13 @@ request, so a demotion or a disable removes the access at once. An instance admi
 legacy account to a user with **Assign owner** (see [Console roles](#console-roles)). The default
 organization is `default`.
 
+An account with an owner is out of reach for a key without one. So that a client does not need a
+new key, an instance administrator can take such a key with **Assign to me** on **MCP Access**. The
+key keeps its secret, expiry and account scope. An administrator can take a key only for
+themselves, never give it to another user: whoever has the secret would then reach that user's
+accounts. A key that has an owner never gets another one. An admin-token session has no address, so
+it cannot take a key. For the environment key, set `ADJUTANT_MCP_KEY_OWNER`.
+
 Before you add more people, give each private account an owner. Use **Assign owner** on **All
 accounts**, or set `Owner` in `Adjutant:Accounts` in `appsettings.json` to the person's
 allow-listed sign-in email. Assign a OneDrive calendar and its lender to the same owner. When
@@ -331,7 +338,8 @@ and the console shows the account as not found.
 **Assign owner** on **All accounts** gives such an account to an enabled user on the allow-list.
 The account must use an enabled provider record, and must not read a local JSON file, because the
 new owner can then edit it. The record counts as confirmed by the new owner as it is at that moment,
-because an administrator controlled the account until then. An account that has an owner never gets a
+because an administrator controlled the account until then. The page lists the MCP keys without an
+owner that lose the account. An account that has an owner never gets a
 new one; use a new account ID instead. While legacy accounts exist, **My accounts** shows an instance administrator a banner
 that lists them.
 
@@ -342,7 +350,8 @@ also on navigation inside an open session.
 
 **MCP Access page.** A member sees only their own keys and apps. An instance administrator sees the
 keys of every user, with an **Owner** column, and can revoke any key (**Revoke as
-administrator**). An administrator never sees a key itself. The administrator also sees the apps
+administrator**), or take a key without an owner (**Assign to me**). An administrator never sees a
+key itself. The administrator also sees the apps
 of every user (see [MCP OAuth](#mcp-oauth)).
 
 **Users page.** The allow-list moved from **Settings** to **Users**. An instance administrator

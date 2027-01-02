@@ -22,6 +22,23 @@ public interface IMcpKeyStore
     (McpApiKey Key, string Secret) Create(string label, TimeSpan? lifetime = null, IEnumerable<string>? allowedAccounts = null, string? owner = null);
 
     /// <summary>
+    /// The usable keys without an owner, with the environment key when it has none. They reach only
+    /// accounts without an owner, so they lose an account that gets one.
+    /// </summary>
+    IReadOnlyList<McpApiKey> ListUsableWithoutOwner();
+
+    /// <summary>
+    /// Gives an active key without an owner to <paramref name="owner"/>. Its secret, expiry and
+    /// account scope stay the same. Returns false when there is no such key: an owned key never gets
+    /// another owner, and the environment key gets its owner from the environment.
+    /// </summary>
+    /// <remarks>
+    /// Whoever has the secret reaches the accounts of <paramref name="owner"/>, so call this only
+    /// with the caller's own address (see <c>ConsoleAccess.CanClaimKey</c>).
+    /// </remarks>
+    bool Claim(string id, string owner);
+
+    /// <summary>
     /// Marks an owned or legacy key revoked. Returns false when the key is unavailable to this caller.
     /// </summary>
     bool Revoke(string id, string? owner = null);

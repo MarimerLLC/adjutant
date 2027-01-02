@@ -170,6 +170,34 @@ public sealed class FileMcpKeyStore : IMcpKeyStore
         return (key, secret);
     }
 
+    public IReadOnlyList<McpApiKey> ListUsableWithoutOwner()
+    {
+        var now = _time.GetUtcNow();
+        var keys = List().Where(k => k.Owner is null && k.IsUsable(now));
+        if (_bootstrapHash is not null && _bootstrapKey.Owner is null)
+            keys = keys.Append(_bootstrapKey);
+        return keys.ToList();
+    }
+
+    public bool Claim(string id, string owner)
+    {
+        var normalized = AdminEmailAllowList.Normalize(owner)
+            ?? throw new ArgumentException("An owner email address is required.", nameof(owner));
+
+        lock (_gate)
+        {
+            var index = _keys.FindIndex(k => k.Id == id && k.IsActive && k.Owner is null &&
+                k.OrganizationId == AccountInfo.DefaultOrganizationId);
+            if (index < 0)
+                return false;
+
+            _keys[index] = _keys[index] with { Owner = normalized };
+            Save();
+            _logger.LogInformation("Assigned an owner to MCP API key {KeyId}", id);
+            return true;
+        }
+    }
+
     public bool Revoke(string id, string? owner = null)
     {
         lock (_gate)
